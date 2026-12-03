@@ -1,0 +1,14 @@
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
+app:
+  security:
+    jwt:
+      secret: dGVzdC1vbmx5LWp3dC1zZWNyZXQta2V5LWF0LWxlYXN0LTMyLWJ5dGVzLTIwMjY=
+    mt5-login-pepper: test-only-mt5-login-hmac-pepper-2026
+  notifications:
+    discord:
+      retry-backoff-ms: 10

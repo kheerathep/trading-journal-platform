@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+/*
+ * Meridian Ledger Dual Theme System:
+ *  - Dark  (default): Ocean Depths Desk
+ *  - Light ([data-theme="light"]): Harbor Ledger Daylight
+ *
+ * All Tailwind v4 semantic utilities resolve against CSS custom properties so
+ * theme transitions apply atomically with full color-mix opacity support.
+ */
+@theme {
+  --font-sans: "Plus Jakarta Sans", "IBM Plex Sans Thai", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-abyss: #0f1722;
+  --color-hull: #162130;
+  --color-deck: #1d2b3d;
+  --color-deck-hover: #24354b;
+  --color-hairline: #25364a;
+  --color-hairline-strong: #324760;
+
+  --color-harbor: #2d8b8b;
+  --color-harbor-bright: #39a5a5;
+  --color-seafoam: #a8dadc;
+
+  --color-cream: #f1faee;
+  --color-mist: #a6b7c8;
+  --color-slate-muted: #70859a;
+  --color-on-solid: #f6fbfa;
+  --color-scrim: #080d14;
+
+  --color-profit: #34b388;
+  --color-loss: #df5d67;
+  --color-amber-warn: #d89b3c;
+  --color-cashflow: #7fb5d5;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --color-abyss: #f1f5f8;
+  --color-hull: #ffffff;
+  --color-deck: #eaf0f5;
+  --color-deck-hover: #dce6ee;
+  --color-hairline: #d5e0ea;
+  --color-hairline-strong: #b9cad8;
+
+  --color-harbor: #1e7373;
+  --color-harbor-bright: #165e5e;
+  --color-seafoam: #156066;
+
+  --color-cream: #0f1d2e;
+  --color-mist: #45586d;
+  --color-slate-muted: #62778c;
+  --color-on-solid: #f6fbfa;
+  --color-scrim: #0f1d2e;
+
+  --color-profit: #14805c;
+  --color-loss: #c43845;
+  --color-amber-warn: #ad6e12;
+  --color-cashflow: #226b96;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    background-color: var(--color-abyss);
+    color: var(--color-cream);
+    font-family: var(--font-sans);
+  }
+
+  /* Crisp keyboard focus visible throughout */
+  *:focus-visible {
+    outline: 2px solid var(--color-seafoam);
+    outline-offset: 2px;
+  }
+
+  /* Tabular numerals strictly for financial values & MT5 identifiers */
+  .num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

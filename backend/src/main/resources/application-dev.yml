@@ -1,0 +1,27 @@
+spring:
+  datasource:
+    username: ${DB_USER:tj_app}
+    password: ${DB_PASSWORD:tj_dev_password}
+  jpa:
+    properties:
+      hibernate:
+        format_sql: true
+
+app:
+  security:
+    jwt:
+      secret: ${JWT_SECRET:dGhpc0lzQURldmVsb3BtZW50U2VjcmV0S2V5Rm9yVHJhZGluZ0pvdXJuYWxQbGF0Zm9ybTIwMjY=}
+    mt5-login-pepper: ${MT5_LOGIN_PEPPER:dev-only-mt5-login-hmac-pepper-change-in-prod-2026}
+  auth:
+    dev-reset-preview-enabled: ${AUTH_DEV_RESET_PREVIEW:true}
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
+logging:
+  level:
+    com.tradingjournal.platform: DEBUG
+    org.flywaydb: INFO

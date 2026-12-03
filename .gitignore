@@ -1,0 +1,29 @@
+# Environment & Secrets
+.env
+.env.*
+frontend/.env
+frontend/.env.*
+!.env.example
+!frontend/.env.example
+*.pem
+*.key
+
+# Java / Maven
+backend/target/
+!.mvn/wrapper/maven-wrapper.jar
+*.log
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# MQL5 Compiled & Local Terminal Files
+mt5/**/*.ex5
+mt5/Files/
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,9 @@
+{
+  "mt5Server": "ICMarketsSC-Demo",
+  "mt5Login": "50123456",
+  "balance": "9670.0500",
+  "equity": "9670.0500",
+  "serverUtcOffsetSec": 7200,
+  "accountMarginMode": "HEDGING",
+  "eaVersion": "1.0.1"
+}

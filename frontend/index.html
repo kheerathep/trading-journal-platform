@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Meridian Ledger — Trading Journal &amp; Risk Analytics</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('meridian_theme');
+          if (t === 'light' || t === 'dark') {
+            document.documentElement.dataset.theme = t;
+          }
+          var l = localStorage.getItem('meridian_language');
+          if (l === 'th' || l === 'en') {
+            document.documentElement.lang = l;
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-abyss text-cream antialiased selection:bg-harbor/35 selection:text-cream">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
