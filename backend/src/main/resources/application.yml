@@ -1,5 +1,7 @@
 server:
-  port: ${SERVER_PORT:8080}
+  port: ${PORT:${SERVER_PORT:8080}}
+  shutdown: graceful
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:native}
   tomcat:
     max-http-form-post-size: 2MB
     max-swallow-size: 2MB
@@ -7,6 +9,9 @@ server:
 spring:
   application:
     name: trading-journal-platform
+
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
 
   config:
     import:
@@ -19,10 +24,14 @@ spring:
       max-request-size: 2MB
 
   datasource:
-    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:trading_journal}?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
+    url: ${DB_URL:jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:trading_journal}?sslMode=${DB_SSL_MODE:DISABLED}&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
     username: ${DB_USER}
     password: ${DB_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:5}
+      minimum-idle: 1
+      connection-timeout: 20000
 
   jpa:
     open-in-view: false

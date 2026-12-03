@@ -122,6 +122,7 @@ Open `http://localhost:5173` and sign in with the seeded demo credentials (or re
 | :--- | :---: | :--- | :--- |
 | `SERVER_PORT` | No | `8080` | HTTP port for Spring Boot |
 | `DB_HOST` / `DB_PORT` / `DB_NAME` | No | `localhost` / `3306` / `trading_journal` | MySQL 8 connection target (UTC session enforced in JDBC URL) |
+| `DB_SSL_MODE` / `DB_POOL_MAX` | No | `DISABLED` / `5` | MySQL TLS mode (`REQUIRED` for Aiven/cloud MySQL 8) and Hikari pool cap |
 | `DB_USER` / `DB_PASSWORD` | Yes | `tj_app` / `tj_dev_password` | Application database credentials matching `docker-compose.yml` |
 | `DB_ROOT_PASSWORD` | Docker only | `root_dev_password` | MySQL container root password (`docker-compose.yml`) |
 | `JWT_SECRET` | Yes (`>= 32B`) | dev-only key | HS256 JWT signing secret |
@@ -192,6 +193,7 @@ Open `http://localhost:5173` and sign in with the seeded demo credentials (or re
 - [Frontend Architecture Notes](docs/architecture/frontend-notes.md) — `Ocean Depths Desk` theme tokens, strict money boundary, and Day-1 UI scope
 - [Security Threat Model](docs/security/threat-model.md) — Dual-auth isolation, token lifecycle, IDOR, prompt injection, webhook SSRF, and frontend token hygiene
 - [MT5 Setup Guide (Thai)](docs/guides/mt5-setup-guide-th.md) — Step-by-step WebRequest whitelist, EA compilation, inputs, checkpoints, and troubleshooting
+- [Production Deployment Guide (Thai)](docs/guides/deploy-guide-th.md) — Step-by-step cloud deploy on Vercel + Render/Railway + Aiven MySQL 8, Google OAuth, Gmail SMTP, and MT5 HTTPS setup
 
 ---
 

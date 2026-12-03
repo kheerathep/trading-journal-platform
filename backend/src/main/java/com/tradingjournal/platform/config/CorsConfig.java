@@ -18,6 +18,7 @@ public class CorsConfig {
     public CorsConfig(@Value("${app.cors.allowed-origins:http://localhost:5173}") String allowedOriginsCsv) {
         this.allowedOrigins = Arrays.stream(allowedOriginsCsv.split(","))
             .map(String::trim)
+            .map(s -> s.replaceAll("/+$", ""))
             .filter(s -> !s.isEmpty())
             .toList();
     }
