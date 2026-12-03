@@ -70,10 +70,14 @@ export function GoogleSignInButton({
           }
         },
       });
+      const containerWidth =
+        buttonContainerRef.current.parentElement?.clientWidth ?? 384;
+      const responsiveWidth = Math.max(220, Math.min(384, Math.floor(containerWidth)));
+
       window.google.accounts.id.renderButton(buttonContainerRef.current, {
         theme: theme === 'dark' ? 'filled_black' : 'outline',
         size: 'large',
-        width: 356,
+        width: responsiveWidth,
         text: mode === 'signup' ? 'signup_with' : 'continue_with',
         shape: 'rectangular',
         locale: language === 'th' ? 'th' : 'en',

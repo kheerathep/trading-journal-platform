@@ -125,6 +125,7 @@ public class GoogleJwksTokenVerifier implements GoogleTokenVerifier {
         }
         try {
             return Jwts.parser()
+                .clockSkewSeconds(60)
                 .keyLocator(new LocatorAdapter<Key>() {
                     @Override
                     protected Key locate(ProtectedHeader header) {
