@@ -24,10 +24,11 @@ import {
   pnlColorClass,
 } from '../lib/formatters';
 import type { TranslationKey } from '../lib/i18n';
+import { Button } from '../components/ui/Button';
+import { CalendarSkeleton, TableSkeleton } from '../components/ui/Skeleton';
 import {
   EmptyState,
   ErrorBanner,
-  LoadingState,
   StatusBadge,
 } from '../components/ui/States';
 import type { DailyCalendarPnl } from '../types/analytics';
@@ -125,6 +126,12 @@ export function CalendarPage() {
     [period.year, period.month, calendar?.days, todayDateKey],
   );
 
+  const sortedActiveDays = useMemo(
+    () =>
+      [...(calendar?.days ?? [])].sort((a, b) => b.date.localeCompare(a.date)),
+    [calendar?.days],
+  );
+
   const selectedDayStats: DailyCalendarPnl | null = useMemo(() => {
     if (!selectedDateKey || !calendar) return null;
     return calendar.days.find((d) => d.date === selectedDateKey) ?? null;
@@ -177,7 +184,7 @@ export function CalendarPage() {
   };
 
   if (accountsLoading) {
-    return <LoadingState message={t('common.loadingAccounts')} />;
+    return <CalendarSkeleton />;
   }
 
   if (accountsError) {
@@ -198,7 +205,7 @@ export function CalendarPage() {
         action={
           <Link
             to="/connections"
-            className="inline-flex h-9 items-center rounded-[6px] bg-harbor px-4 text-sm font-semibold text-on-solid transition-colors hover:bg-harbor-bright"
+            className="inline-flex h-9 items-center rounded-[6px] bg-harbor px-4 text-sm font-semibold text-on-solid shadow-xs transition-all hover:bg-harbor-bright active:scale-[0.985]"
           >
             {t('common.openConnections')}
           </Link>
@@ -216,7 +223,7 @@ export function CalendarPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header & Month Switcher */}
+      {/* Header & Month Switcher (uniform h-9 controls) */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-cream">
@@ -231,42 +238,42 @@ export function CalendarPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center rounded-[8px] border border-hairline-strong bg-hull p-1">
+          <div className="inline-flex h-9 items-center rounded-[6px] border border-hairline-strong bg-hull px-1">
             <button
               type="button"
               onClick={goToPreviousMonth}
               aria-label={t('calendar.prevMonth')}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-mist transition-colors hover:bg-deck hover:text-cream"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-mist transition-colors hover:bg-deck hover:text-cream"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
-            <span className="min-w-[148px] px-3 text-center text-sm font-semibold text-cream">
+            <span className="min-w-[144px] px-3 text-center text-sm font-semibold text-cream">
               {monthHeading}
             </span>
             <button
               type="button"
               onClick={goToNextMonth}
               aria-label={t('calendar.nextMonth')}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-mist transition-colors hover:bg-deck hover:text-cream"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-mist transition-colors hover:bg-deck hover:text-cream"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
 
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="md"
             onClick={goToTodayMonth}
             disabled={isCurrentMonth}
-            className="h-10 rounded-[8px] border border-hairline-strong bg-deck px-3.5 text-xs font-medium text-cream transition-colors hover:bg-deck-hover disabled:cursor-not-allowed disabled:opacity-45"
           >
             {t('common.today')}
-          </button>
+          </Button>
         </div>
       </div>
 
       {/* Monthly Summary Strip */}
       {calendarQuery.isLoading ? (
-        <LoadingState message={t('calendar.loading')} />
+        <CalendarSkeleton />
       ) : calendarQuery.isError ? (
         <ErrorBanner
           error={calendarQuery.error}
@@ -275,7 +282,7 @@ export function CalendarPage() {
         />
       ) : calendar ? (
         <>
-          <section className="grid grid-cols-2 divide-y divide-hairline overflow-hidden rounded-[10px] border border-hairline bg-hull sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+          <section className="surface-card grid grid-cols-2 divide-y divide-hairline overflow-hidden sm:grid-cols-4 sm:divide-x sm:divide-y-0">
             <div className="px-5 py-4">
               <p className="text-xs text-slate-muted">{t('calendar.monthlyNetPnl')}</p>
               <p
@@ -339,11 +346,73 @@ export function CalendarPage() {
             </div>
           </section>
 
-          {/* Monday–Sunday Calendar Grid + Weekly Total Column */}
-          <section className="overflow-x-auto pb-1">
+          {/* Mobile Agenda List View (zero horizontal scrolling on phones) */}
+          {sortedActiveDays.length > 0 ? (
+            <section className="space-y-2.5 md:hidden">
+              <div className="flex items-center justify-between px-0.5">
+                <h2 className="text-sm font-semibold text-cream">
+                  {t('calendar.mobileAgendaTitle', { month: monthHeading })}
+                </h2>
+                <span className="text-xs text-slate-muted">
+                  {t('calendar.mobileTapHint')}
+                </span>
+              </div>
+              <div className="space-y-2">
+                {sortedActiveDays.map((day) => {
+                  const sign = getDecimalSign(day.netPnl);
+                  const isSelected = selectedDateKey === day.date;
+                  const borderAccent =
+                    sign === 'positive'
+                      ? 'border-l-profit'
+                      : sign === 'negative'
+                        ? 'border-l-loss'
+                        : 'border-l-slate-muted';
+
+                  return (
+                    <button
+                      key={day.date}
+                      type="button"
+                      onClick={() =>
+                        setSelectedDateKey((prev) =>
+                          prev === day.date ? null : day.date,
+                        )
+                      }
+                      aria-pressed={isSelected}
+                      className={`surface-card flex w-full items-center justify-between gap-3 border-l-3 px-4 py-3.5 text-left transition-all ${borderAccent} ${
+                        isSelected
+                          ? 'ring-2 ring-seafoam/80'
+                          : 'hover:bg-deck/45 active:scale-[0.995]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-cream">
+                          {formatDayHeading(day.date, intlLocale)}
+                        </p>
+                        <p className="num mt-0.5 text-xs text-mist">
+                          {day.tradeCount === 1
+                            ? t('guardrails.tradeSingular', { count: day.tradeCount })
+                            : t('guardrails.tradePlural', { count: day.tradeCount })}{' '}
+                          · {day.winningTrades}W {day.losingTrades}L (
+                          {formatPercent(day.winRatePct, 0)})
+                        </p>
+                      </div>
+                      <span
+                        className={`num shrink-0 text-base font-semibold ${pnlColorClass(day.netPnl)}`}
+                      >
+                        {formatMoney(day.netPnl, currency, { signed: true })}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ) : null}
+
+          {/* Desktop Monday–Sunday Calendar Grid + Weekly Total Column */}
+          <section className="hidden overflow-x-auto pb-1 md:block">
             <div className="min-w-[820px] space-y-2.5">
               {/* Rounded Weekday Header Bar (Monday-first) */}
-              <div className="grid grid-cols-[repeat(7,minmax(0,1fr))_118px] gap-2.5 rounded-[10px] border border-hairline bg-hull px-2.5 py-3">
+              <div className="surface-card grid grid-cols-[repeat(7,minmax(0,1fr))_118px] gap-2.5 px-2.5 py-3">
                 {WEEKDAY_KEYS.map((key) => (
                   <div
                     key={key}
@@ -375,7 +444,7 @@ export function CalendarPage() {
                           'border-hairline/55 bg-abyss/40 text-slate-muted/50';
                         if (cell.inCurrentMonth) {
                           if (!stats) {
-                            cellSurface = 'border-hairline bg-hull/55 text-cream';
+                            cellSurface = 'border-hairline bg-hull/65 text-cream';
                           } else if (daySign === 'positive') {
                             cellSurface =
                               'border-profit/35 bg-profit/[0.11] text-cream hover:border-profit/65 hover:bg-profit/[0.16]';
@@ -407,7 +476,7 @@ export function CalendarPage() {
                                 {cell.dayNumberLabel}
                               </span>
                               {cell.isToday && cell.inCurrentMonth ? (
-                                <span className="rounded bg-harbor/25 px-1.5 py-0.5 text-[10px] font-medium text-seafoam">
+                                <span className="rounded bg-harbor/25 px-1.5 py-0.5 text-[11px] font-medium text-seafoam">
                                   {t('common.today')}
                                 </span>
                               ) : null}
@@ -422,7 +491,7 @@ export function CalendarPage() {
                                     signed: true,
                                   })}
                                 </p>
-                                <p className="num mt-1 text-[11px] text-mist">
+                                <p className="num mt-1 text-xs text-mist">
                                   {stats.tradeCount === 1
                                     ? t('guardrails.tradeSingular', {
                                         count: stats.tradeCount,
@@ -451,7 +520,7 @@ export function CalendarPage() {
                                 )
                               }
                               aria-pressed={isSelected}
-                              className={`flex min-h-[116px] flex-col justify-between rounded-[8px] border p-3 text-left transition-colors ${cellSurface} ${selectionRing}`}
+                              className={`flex min-h-[116px] flex-col justify-between rounded-[8px] border p-3 text-left transition-all ${cellSurface} ${selectionRing}`}
                             >
                               {content}
                             </button>
@@ -480,7 +549,7 @@ export function CalendarPage() {
                                 : 'border-hairline bg-hull/80'
                         }`}
                       >
-                        <span className="text-[11px] font-medium text-slate-muted">
+                        <span className="text-xs font-medium text-slate-muted">
                           {t('calendar.weekNum', { n: week.weekIndex })}
                         </span>
                         {week.weeklyTradingDays > 0 ? (
@@ -492,7 +561,7 @@ export function CalendarPage() {
                                 signed: true,
                               })}
                             </p>
-                            <p className="num mt-1 text-[11px] text-mist">
+                            <p className="num mt-1 text-xs text-mist">
                               {week.weeklyTrades === 1
                                 ? t('guardrails.tradeSingular', {
                                     count: week.weeklyTrades,
@@ -523,7 +592,7 @@ export function CalendarPage() {
           </section>
 
           {calendar.tradingDays === 0 ? (
-            <div className="rounded-[10px] border border-dashed border-hairline-strong bg-hull/50 px-5 py-6 text-center">
+            <div className="surface-card border-dashed border-hairline-strong px-5 py-8 text-center">
               <p className="text-sm font-medium text-cream">
                 {t('calendar.emptyMonthTitle', { month: monthHeading })}
               </p>
@@ -535,7 +604,7 @@ export function CalendarPage() {
 
           {/* Selected Day Trade Breakdown */}
           {selectedDayStats ? (
-            <section className="overflow-hidden rounded-[10px] border border-hairline-strong bg-hull">
+            <section className="surface-card overflow-hidden border-hairline-strong">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-5 py-4">
                 <div>
                   <h2 className="text-base font-semibold text-cream">
@@ -564,15 +633,19 @@ export function CalendarPage() {
                   type="button"
                   onClick={() => setSelectedDateKey(null)}
                   aria-label={t('calendar.closeBreakdown')}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] border border-hairline bg-deck text-mist hover:text-cream"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] border border-hairline bg-deck text-mist transition-colors hover:text-cream"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
               {dayTradesQuery.isLoading ? (
-                <div className="p-5">
-                  <LoadingState message={t('calendar.loadingDayTrades')} />
+                <div className="p-4">
+                  <TableSkeleton
+                    rows={4}
+                    columns={6}
+                    label={t('calendar.loadingDayTrades')}
+                  />
                 </div>
               ) : dayTradesQuery.isError ? (
                 <div className="p-5">
@@ -590,7 +663,7 @@ export function CalendarPage() {
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[680px] border-collapse text-left text-sm">
                     <thead>
-                      <tr className="border-b border-hairline bg-deck/70 text-xs font-medium text-mist">
+                      <tr className="border-b border-hairline bg-deck/70 text-xs font-medium text-slate-muted">
                         <th className="px-5 py-2.5">{t('dashboard.colSymbol')}</th>
                         <th className="px-3 py-2.5">{t('dashboard.colSide')}</th>
                         <th className="px-3 py-2.5 text-right">{t('dashboard.colVolume')}</th>

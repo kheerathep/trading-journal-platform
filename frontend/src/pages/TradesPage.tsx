@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { useAccount } from '../context/AccountContext';
 import { usePreferences } from '../context/PreferencesContext';
+import { useToast } from '../context/ToastContext';
 import { apiClient } from '../lib/apiClient';
 import {
   formatDecimalString,
@@ -14,10 +15,11 @@ import {
   toUtcDayEndIso,
   toUtcDayStartIso,
 } from '../lib/formatters';
+import { Button } from '../components/ui/Button';
+import { TableSkeleton } from '../components/ui/Skeleton';
 import {
   EmptyState,
   ErrorBanner,
-  LoadingState,
   StatusBadge,
 } from '../components/ui/States';
 import { ApiRequestError } from '../types/api';
@@ -29,6 +31,7 @@ export function TradesPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { t, intlLocale } = usePreferences();
+  const { showToast } = useToast();
   const {
     selectedAccount,
     selectedAccountId,
@@ -45,12 +48,10 @@ export function TradesPage() {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [page, setPage] = useState(0);
-  const [recomputeNotice, setRecomputeNotice] = useState<string | null>(null);
   const [recomputeError, setRecomputeError] = useState<string | null>(null);
 
   useEffect(() => {
     setPage(0);
-    setRecomputeNotice(null);
     setRecomputeError(null);
   }, [selectedAccountId]);
 
@@ -95,11 +96,12 @@ export function TradesPage() {
     onSuccess: (res, accountId) => {
       if (accountId === selectedAccountId) {
         setRecomputeError(null);
-        setRecomputeNotice(
+        showToast(
           t('trades.recomputeNotice', {
             positions: res.positionsRecomputed,
             trades: res.totalTrades,
           }),
+          'success',
         );
       }
       void queryClient.invalidateQueries({ queryKey: ['trades'] });
@@ -110,15 +112,15 @@ export function TradesPage() {
     },
     onError: (err, accountId) => {
       if (accountId !== selectedAccountId) return;
-      setRecomputeNotice(null);
-      setRecomputeError(
-        err instanceof ApiRequestError ? err.message : t('trades.recomputeError'),
-      );
+      const msg =
+        err instanceof ApiRequestError ? err.message : t('trades.recomputeError');
+      setRecomputeError(msg);
+      showToast(msg, 'error');
     },
   });
 
   if (accountsLoading) {
-    return <LoadingState message={t('common.loadingAccounts')} />;
+    return <TableSkeleton rows={8} columns={7} label={t('common.loadingAccounts')} />;
   }
 
   if (accountsError) {
@@ -139,7 +141,7 @@ export function TradesPage() {
         action={
           <Link
             to="/connections"
-            className="inline-flex h-9 items-center rounded-[6px] bg-harbor px-4 text-sm font-semibold text-on-solid transition-colors hover:bg-harbor-bright"
+            className="inline-flex h-9 items-center rounded-[6px] bg-harbor px-4 text-sm font-semibold text-on-solid shadow-xs transition-all hover:bg-harbor-bright active:scale-[0.985]"
           >
             {t('common.openConnections')}
           </Link>
@@ -179,11 +181,11 @@ export function TradesPage() {
           </p>
         </div>
 
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="md"
           onClick={() => recomputeMutation.mutate(selectedAccountId)}
           disabled={recomputeMutation.isPending}
-          className="inline-flex h-9 shrink-0 items-center gap-2 rounded-[6px] border border-hairline-strong bg-deck px-3.5 text-xs font-medium text-cream transition-colors hover:bg-deck-hover disabled:opacity-60"
         >
           <RefreshCw
             className={`h-3.5 w-3.5 ${recomputeMutation.isPending ? 'animate-spin' : ''}`}
@@ -191,17 +193,8 @@ export function TradesPage() {
           {recomputeMutation.isPending
             ? t('trades.recomputing')
             : t('trades.recompute')}
-        </button>
+        </Button>
       </div>
-
-      {recomputeNotice ? (
-        <div
-          role="status"
-          className="rounded-[8px] border border-harbor/45 bg-harbor/15 px-4 py-2.5 text-xs text-seafoam"
-        >
-          {recomputeNotice}
-        </div>
-      ) : null}
 
       {recomputeError ? (
         <ErrorBanner
@@ -211,7 +204,7 @@ export function TradesPage() {
       ) : null}
 
       {/* Filter Bar */}
-      <section className="rounded-[10px] border border-hairline bg-hull p-4">
+      <section className="surface-card p-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
           <div>
             <label htmlFor="filter-symbol" className="block text-xs text-slate-muted">
@@ -305,21 +298,22 @@ export function TradesPage() {
           </div>
 
           <div className="flex items-end">
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="md"
+              fullWidth
               onClick={clearFilters}
               disabled={!hasFilters}
-              className="h-9 w-full rounded-[6px] border border-hairline-strong bg-abyss/50 px-3 text-xs font-medium text-mist transition-colors hover:bg-deck hover:text-cream disabled:cursor-not-allowed disabled:opacity-45"
             >
               {t('trades.resetFilters')}
-            </button>
+            </Button>
           </div>
         </div>
       </section>
 
       {/* Ledger Table */}
       {tradesQuery.isLoading ? (
-        <LoadingState message={t('trades.loading')} />
+        <TableSkeleton rows={8} columns={7} label={t('trades.loading')} />
       ) : tradesQuery.isError ? (
         <ErrorBanner
           error={tradesQuery.error}
@@ -336,18 +330,14 @@ export function TradesPage() {
           }
           action={
             hasFilters ? (
-              <button
-                type="button"
-                onClick={clearFilters}
-                className="inline-flex h-9 items-center rounded-[6px] border border-hairline-strong bg-deck px-4 text-sm font-medium text-cream hover:bg-deck-hover"
-              >
+              <Button variant="secondary" size="md" onClick={clearFilters}>
                 {t('trades.resetFilters')}
-              </button>
+              </Button>
             ) : undefined
           }
         />
       ) : (
-        <section className="overflow-hidden rounded-[10px] border border-hairline bg-hull">
+        <section className="surface-card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
@@ -372,7 +362,10 @@ export function TradesPage() {
                 {trades.map((trade) => (
                   <tr
                     key={trade.id}
-                    onClick={() => navigate(`/trades/${trade.id}`)}
+                    onClick={() => {
+                      if (window.getSelection()?.toString()) return;
+                      navigate(`/trades/${trade.id}`);
+                    }}
                     className="cursor-pointer transition-colors hover:bg-deck/60 has-[a:focus-visible]:bg-deck/75"
                   >
                     <td className="px-5 py-3">
@@ -467,30 +460,30 @@ export function TradesPage() {
                 })}
               </span>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={() => setPage((p) => Math.max(0, p - 1))}
                   disabled={data.page <= 0}
-                  className="inline-flex h-8 items-center gap-1 rounded-[6px] border border-hairline-strong bg-deck px-2.5 text-xs font-medium text-cream transition-colors hover:bg-deck-hover disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
                   {t('common.previous')}
-                </button>
+                </Button>
                 <span className="num px-2 text-slate-muted">
                   {t('trades.pageOf', {
                     current: data.page + 1,
                     total: Math.max(1, data.totalPages),
                   })}
                 </span>
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={() => setPage((p) => p + 1)}
                   disabled={data.page + 1 >= data.totalPages}
-                  className="inline-flex h-8 items-center gap-1 rounded-[6px] border border-hairline-strong bg-deck px-2.5 text-xs font-medium text-cream transition-colors hover:bg-deck-hover disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {t('common.next')}
                   <ChevronRight className="h-3.5 w-3.5" />
-                </button>
+                </Button>
               </div>
             </div>
           ) : null}

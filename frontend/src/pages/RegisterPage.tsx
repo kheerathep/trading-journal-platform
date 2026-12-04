@@ -250,7 +250,7 @@ export function RegisterPage() {
                 <button
                   type="submit"
                   disabled={mfaSubmitting}
-                  className="inline-flex h-10 w-full items-center justify-center rounded-[6px] bg-harbor px-4 text-sm font-semibold text-on-solid transition-colors hover:bg-harbor-bright disabled:opacity-60"
+                  className="inline-flex h-10 w-full items-center justify-center rounded-[6px] bg-harbor px-4 text-sm font-semibold text-on-solid transition-all duration-150 hover:bg-harbor-bright active:scale-[0.985] disabled:opacity-60"
                 >
                   {mfaSubmitting ? t('auth.mfa.verifying') : t('auth.mfa.verifyContinue')}
                 </button>
@@ -380,7 +380,7 @@ export function RegisterPage() {
                 <button
                   type="submit"
                   disabled={isSubmitting || googleSubmitting}
-                  className="mt-2 inline-flex h-10 w-full items-center justify-center rounded-[6px] bg-harbor px-4 text-sm font-semibold text-on-solid transition-colors hover:bg-harbor-bright disabled:cursor-not-allowed disabled:opacity-60"
+                  className="mt-2 inline-flex h-10 w-full items-center justify-center rounded-[6px] bg-harbor px-4 text-sm font-semibold text-on-solid transition-all duration-150 hover:bg-harbor-bright active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {isSubmitting
                     ? t('auth.register.submitting')

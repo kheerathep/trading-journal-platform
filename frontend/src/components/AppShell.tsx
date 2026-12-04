@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useRef, useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -17,8 +17,10 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useAccount } from '../context/AccountContext';
 import { usePreferences } from '../context/PreferencesContext';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import { apiClient } from '../lib/apiClient';
 import { PreferencesToggle } from './PreferencesToggle';
+import { PageFallbackSkeleton } from './ui/Skeleton';
 import { StatusBadge } from './ui/States';
 
 function BrandMark() {
@@ -57,7 +59,7 @@ function BrandMark() {
         <span className="block text-[15px] font-semibold tracking-tight text-cream">
           Meridian Ledger
         </span>
-        <span className="block text-[11px] text-slate-muted">
+        <span className="block text-xs text-slate-muted">
           {t('brand.subtitle')}
         </span>
       </div>
@@ -80,32 +82,15 @@ export function AppShell() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const openMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const closeMenuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const mobileDrawerRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    if (!mobileMenuOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const menuTriggerEl = openMenuButtonRef.current;
-
-    const rafId = window.requestAnimationFrame(() => {
-      closeMenuButtonRef.current?.focus();
-    });
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setMobileMenuOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      window.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = prevOverflow;
-      menuTriggerEl?.focus();
-    };
-  }, [mobileMenuOpen]);
+  useFocusTrap({
+    open: mobileMenuOpen,
+    containerRef: mobileDrawerRef,
+    onEscape: () => setMobileMenuOpen(false),
+    initialFocusRef: closeMenuButtonRef,
+    returnFocusRef: openMenuButtonRef,
+  });
 
   const openAlertsQuery = useQuery({
     queryKey: ['risk-alerts', selectedAccountId, 'OPEN'],
@@ -154,7 +139,7 @@ export function AppShell() {
             }
           >
             <span className="flex items-center gap-2.5">
-              <Icon className="h-4 w-4 shrink-0 text-seafoam/80" />
+              <Icon className="h-4 w-4 shrink-0 text-seafoam/85" />
               <span>{item.label}</span>
             </span>
             {item.badge !== undefined ? (
@@ -170,8 +155,16 @@ export function AppShell() {
 
   return (
     <div className="flex min-h-screen bg-abyss text-cream">
-      {/* Desktop navigation rail */}
-      <aside className="hidden w-60 shrink-0 flex-col justify-between border-r border-hairline bg-hull px-4 py-5 lg:flex">
+      {/* Keyboard skip-to-content link */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-[6px] focus:bg-harbor focus:px-3.5 focus:py-2 focus:text-xs focus:font-semibold focus:text-on-solid focus:shadow-lg"
+      >
+        {t('nav.skipToContent')}
+      </a>
+
+      {/* Sticky full-height desktop navigation rail */}
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col justify-between overflow-y-auto border-r border-hairline bg-hull px-4 py-5 lg:flex">
         <div>
           <Link to="/" className="block px-1">
             <BrandMark />
@@ -197,7 +190,7 @@ export function AppShell() {
         </div>
       </aside>
 
-      {/* Mobile navigation drawer */}
+      {/* Mobile navigation drawer with accessible focus trap */}
       {mobileMenuOpen ? (
         <div
           className="fixed inset-0 z-40 flex lg:hidden"
@@ -206,10 +199,14 @@ export function AppShell() {
           aria-label={t('nav.menuDialog')}
         >
           <div
-            className="fixed inset-0 bg-scrim/65"
+            className="fixed inset-0 bg-scrim/65 backdrop-blur-[2px]"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative z-10 flex w-64 max-w-[82vw] flex-col justify-between border-r border-hairline bg-hull px-4 py-5">
+          <div
+            ref={mobileDrawerRef}
+            tabIndex={-1}
+            className="relative z-10 flex w-64 max-w-[82vw] flex-col justify-between overflow-y-auto border-r border-hairline bg-hull px-4 py-5 shadow-2xl focus:outline-none"
+          >
             <div>
               <div className="flex items-center justify-between px-1">
                 <BrandMark />
@@ -260,7 +257,7 @@ export function AppShell() {
               <Menu className="h-4 w-4" />
             </button>
 
-            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+            <div className="flex min-w-0 items-center gap-2.5">
               <label htmlFor="active-account-select" className="sr-only">
                 {t('shell.activeAccountAria')}
               </label>
@@ -287,7 +284,7 @@ export function AppShell() {
                     id="active-account-select"
                     value={selectedAccountId ?? ''}
                     onChange={(e) => setSelectedAccountId(e.target.value || null)}
-                    className="h-9 max-w-[200px] rounded-[6px] border border-hairline-strong bg-deck px-3 text-sm font-medium text-cream transition-colors hover:border-harbor sm:max-w-[300px]"
+                    className="h-9 max-w-[180px] rounded-[6px] border border-hairline-strong bg-deck px-3 text-sm font-medium text-cream transition-colors hover:border-harbor sm:max-w-[260px] xl:max-w-[300px]"
                   >
                     {accounts.map((acc) => (
                       <option key={acc.id} value={acc.id} className="bg-hull text-cream">
@@ -301,7 +298,7 @@ export function AppShell() {
                   </select>
 
                   {selectedAccount ? (
-                    <div className="hidden items-center gap-2 md:flex">
+                    <div className="hidden items-center gap-2 xl:flex">
                       <StatusBadge
                         label={
                           selectedAccount.accountMode
@@ -324,7 +321,7 @@ export function AppShell() {
               ) : (
                 <Link
                   to="/connections"
-                  className="inline-flex items-center rounded-[6px] border border-harbor/60 bg-harbor/15 px-3 py-1.5 text-sm font-medium text-seafoam transition-colors hover:bg-harbor/25"
+                  className="inline-flex h-9 items-center rounded-[6px] border border-harbor/60 bg-harbor/15 px-3 text-sm font-medium text-seafoam transition-colors hover:bg-harbor/25"
                 >
                   {t('shell.createFirstAccount')}
                 </Link>
@@ -336,7 +333,7 @@ export function AppShell() {
             {openAlertCount > 0 ? (
               <Link
                 to="/risk"
-                className="inline-flex items-center gap-1.5 rounded-[6px] border border-loss/40 bg-loss/12 px-2.5 py-1.5 text-xs font-medium text-loss transition-colors hover:bg-loss/20"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-loss/40 bg-loss/12 px-2.5 text-xs font-medium text-loss transition-colors hover:bg-loss/20"
               >
                 <ShieldAlert className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">
@@ -352,8 +349,14 @@ export function AppShell() {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1380px] flex-1 px-4 py-6 sm:px-6 lg:px-8">
-          <Outlet />
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-[1380px] flex-1 px-4 py-6 focus:outline-none sm:px-6 lg:px-8"
+        >
+          <Suspense fallback={<PageFallbackSkeleton />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

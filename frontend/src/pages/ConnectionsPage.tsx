@@ -12,12 +12,14 @@ import {
 } from 'lucide-react';
 import { useAccount } from '../context/AccountContext';
 import { usePreferences } from '../context/PreferencesContext';
+import { useToast } from '../context/ToastContext';
 import { apiClient } from '../lib/apiClient';
 import { formatMoney, formatUtcTimestamp } from '../lib/formatters';
 import type { TranslationKey } from '../lib/i18n';
 import { isValidPositiveInteger } from '../lib/validation';
 import { AccountsModal } from '../components/AccountsModal';
 import { TokenRevealModal } from '../components/TokenRevealModal';
+import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
 import {
   EmptyState,
@@ -132,22 +134,18 @@ function CreateConnectionDialog({
         </div>
 
         <div className="flex justify-end gap-2 border-t border-hairline pt-4">
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-9 rounded-[6px] border border-hairline-strong bg-deck px-3.5 text-xs font-medium text-mist hover:text-cream"
-          >
+          <Button variant="secondary" onClick={onClose}>
             {t('common.cancel')}
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
+            variant="primary"
             disabled={isSubmitting || isSubmittingRequest}
-            className="h-9 rounded-[6px] bg-harbor px-4 text-xs font-semibold text-on-solid hover:bg-harbor-bright disabled:opacity-60"
           >
             {isSubmittingRequest
               ? t('connections.generating')
               : t('connections.generateSubmit')}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>
@@ -157,6 +155,7 @@ function CreateConnectionDialog({
 export function ConnectionsPage() {
   const queryClient = useQueryClient();
   const { t, intlLocale } = usePreferences();
+  const { showToast } = useToast();
   const {
     accounts,
     activeAccounts,
@@ -209,6 +208,7 @@ export function ConnectionsPage() {
       setActionError(null);
       setConfirmAction(null);
       setRevealedToken(tokenResponse);
+      showToast(t('connections.rotatedToast'));
       void queryClient.invalidateQueries({ queryKey: ['mt5-connections'] });
     },
     onError: (err) => {
@@ -226,6 +226,7 @@ export function ConnectionsPage() {
     onSuccess: () => {
       setActionError(null);
       setConfirmAction(null);
+      showToast(t('connections.revokedToast'), 'info');
       void queryClient.invalidateQueries({ queryKey: ['mt5-connections'] });
     },
     onError: (err) => {
@@ -277,15 +278,14 @@ export function ConnectionsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
+          <Button
+            variant="secondary"
             disabled={accountsError}
             onClick={() => setAccountsModalOpen(true)}
-            className="inline-flex h-9 items-center gap-2 rounded-[6px] border border-hairline-strong bg-deck px-3.5 text-xs font-semibold text-cream transition-colors hover:bg-deck-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
             <SlidersHorizontal className="h-3.5 w-3.5 text-seafoam" />
             {t('connections.manageAccounts', { count: accounts.length })}
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -315,7 +315,7 @@ export function ConnectionsPage() {
         <>
           {/* Accounts awaiting initial EA token */}
           {!accountsError && unconnectedMt5Accounts.length > 0 ? (
-            <section className="rounded-[10px] border border-harbor/45 bg-hull p-5">
+            <section className="surface-card border-harbor/45 p-5">
               <h2 className="text-sm font-semibold text-cream">
                 {t('connections.readyHeading')}
               </h2>
@@ -335,17 +335,17 @@ export function ConnectionsPage() {
                         </span>
                       </p>
                     </div>
-                    <button
-                      type="button"
+                    <Button
+                      variant="primary"
+                      size="sm"
                       onClick={() => {
                         setActionError(null);
                         setCreateTargetAccountId(acc.id);
                       }}
-                      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] bg-harbor px-3 text-xs font-semibold text-on-solid transition-colors hover:bg-harbor-bright"
                     >
                       <KeyRound className="h-3.5 w-3.5" />
                       {t('connections.generateBtn')}
-                    </button>
+                    </Button>
                   </div>
                 ))}
               </div>
@@ -364,13 +364,12 @@ export function ConnectionsPage() {
                 }
                 action={
                   accounts.length === 0 ? (
-                    <button
-                      type="button"
+                    <Button
+                      variant="primary"
                       onClick={() => setAccountsModalOpen(true)}
-                      className="inline-flex h-9 items-center rounded-[6px] bg-harbor px-4 text-sm font-semibold text-on-solid transition-colors hover:bg-harbor-bright"
                     >
                       {t('connections.addAccountBtn')}
-                    </button>
+                    </Button>
                   ) : undefined
                 }
               />
@@ -385,7 +384,7 @@ export function ConnectionsPage() {
                 return (
                   <article
                     key={conn.id}
-                    className="overflow-hidden rounded-[10px] border border-hairline bg-hull"
+                    className="surface-card overflow-hidden"
                   >
                     <div className="flex flex-col gap-4 border-b border-hairline px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
                       <div>
@@ -418,8 +417,9 @@ export function ConnectionsPage() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
+                        <Button
+                          variant="secondary"
+                          size="sm"
                           onClick={() =>
                             setConfirmAction({
                               type: 'rotate',
@@ -427,13 +427,13 @@ export function ConnectionsPage() {
                               accountName: conn.accountName,
                             })
                           }
-                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-hairline-strong bg-deck px-3 text-xs font-medium text-cream transition-colors hover:bg-deck-hover"
                         >
                           <RefreshCw className="h-3.5 w-3.5 text-seafoam" />
                           {t('connections.rotateBtn')}
-                        </button>
-                        <button
-                          type="button"
+                        </Button>
+                        <Button
+                          variant="dangerOutline"
+                          size="sm"
                           disabled={isRevoked}
                           onClick={() =>
                             setConfirmAction({
@@ -442,13 +442,12 @@ export function ConnectionsPage() {
                               accountName: conn.accountName,
                             })
                           }
-                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-loss/40 bg-loss/10 px-3 text-xs font-medium text-loss transition-colors hover:bg-loss/20 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           <ShieldOff className="h-3.5 w-3.5" />
                           {isRevoked
                             ? t('connections.revoked')
                             : t('connections.revokeBtn')}
-                        </button>
+                        </Button>
                       </div>
                     </div>
 
@@ -586,15 +585,11 @@ export function ConnectionsPage() {
               : t('connections.revokeBody')}
           </p>
           <div className="flex justify-end gap-2 border-t border-hairline pt-4">
-            <button
-              type="button"
-              onClick={() => setConfirmAction(null)}
-              className="h-9 rounded-[6px] border border-hairline-strong bg-deck px-3.5 text-xs font-medium text-mist hover:text-cream"
-            >
+            <Button variant="secondary" onClick={() => setConfirmAction(null)}>
               {t('common.cancel')}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant={confirmAction?.type === 'revoke' ? 'danger' : 'primary'}
               disabled={rotateMutation.isPending || revokeMutation.isPending}
               onClick={() => {
                 if (!confirmAction) return;
@@ -604,11 +599,6 @@ export function ConnectionsPage() {
                   revokeMutation.mutate(confirmAction.integrationId);
                 }
               }}
-              className={`h-9 rounded-[6px] px-4 text-xs font-semibold text-on-solid disabled:opacity-60 ${
-                confirmAction?.type === 'revoke'
-                  ? 'bg-loss hover:bg-loss/90'
-                  : 'bg-harbor hover:bg-harbor-bright'
-              }`}
             >
               {confirmAction?.type === 'rotate'
                 ? rotateMutation.isPending
@@ -617,7 +607,7 @@ export function ConnectionsPage() {
                 : revokeMutation.isPending
                   ? t('connections.revoking')
                   : t('connections.revokeBtn')}
-            </button>
+            </Button>
           </div>
         </div>
       </Modal>

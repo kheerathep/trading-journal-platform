@@ -12,7 +12,9 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { usePreferences } from '../context/PreferencesContext';
+import { useToast } from '../context/ToastContext';
 import { apiClient } from '../lib/apiClient';
+import { Button } from '../components/ui/Button';
 import { StatusBadge } from '../components/ui/States';
 import { ApiRequestError } from '../types/api';
 import type { AuthProviderType, TwoFactorSetupResponse } from '../types/auth';
@@ -24,6 +26,7 @@ function formatBase32Key(secret: string): string {
 export function SecurityPage() {
   const { user, updateUserProfile } = useAuth();
   const { t } = usePreferences();
+  const { showToast } = useToast();
   const [setupData, setSetupData] = useState<TwoFactorSetupResponse | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [verifyCode, setVerifyCode] = useState('');
@@ -96,6 +99,7 @@ export function SecurityPage() {
       setVerifyCode('');
       setErrorMessage(null);
       setSuccessMessage(t('security.enabledToast'));
+      showToast(t('security.enabledToast'), 'success');
     },
     onError: (err) => {
       setErrorMessage(
@@ -113,6 +117,7 @@ export function SecurityPage() {
       setDisableCode('');
       setErrorMessage(null);
       setSuccessMessage(t('security.disabledToast'));
+      showToast(t('security.disabledToast'), 'info');
     },
     onError: (err) => {
       setErrorMessage(
@@ -126,9 +131,10 @@ export function SecurityPage() {
     try {
       await navigator.clipboard.writeText(setupData.manualEntryKey);
       setCopiedKey(true);
+      showToast(t('common.keyCopied'), 'success');
       window.setTimeout(() => setCopiedKey(false), 2000);
     } catch {
-      // Clipboard restricted in some contexts
+      showToast(t('common.copyFailed'), 'error');
     }
   };
 
@@ -185,7 +191,7 @@ export function SecurityPage() {
       ) : null}
 
       {/* Account Sign-In Profile Summary */}
-      <section className="overflow-hidden rounded-[10px] border border-hairline bg-hull">
+      <section className="surface-card overflow-hidden">
         <div className="border-b border-hairline px-5 py-4">
           <h2 className="text-base font-semibold text-cream">
             {t('security.identityHeading')}
@@ -219,7 +225,7 @@ export function SecurityPage() {
       </section>
 
       {/* TOTP Authenticator Card */}
-      <section className="overflow-hidden rounded-[10px] border border-hairline bg-hull">
+      <section className="surface-card overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-hairline px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
             <div className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-harbor/50 bg-harbor/15 text-seafoam">
@@ -381,15 +387,16 @@ export function SecurityPage() {
               />
             </div>
             <div className="flex items-center gap-2">
-              <button
+              <Button
                 type="submit"
+                variant="danger"
+                size="md"
                 disabled={disableMutation.isPending}
-                className="inline-flex h-9 items-center rounded-[6px] bg-loss px-4 text-xs font-semibold text-on-solid hover:bg-loss/90 disabled:opacity-60"
               >
                 {disableMutation.isPending
                   ? t('security.disabling')
                   : t('security.confirmDisable')}
-              </button>
+              </Button>
               <button
                 type="button"
                 onClick={() => {

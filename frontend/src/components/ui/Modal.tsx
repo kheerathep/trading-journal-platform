@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { usePreferences } from '../../context/PreferencesContext';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 
 interface ModalProps {
   open: boolean;
@@ -20,21 +21,6 @@ const WIDTH_CLASS: Record<NonNullable<ModalProps['size']>, string> = {
   xl: 'max-w-4xl',
 };
 
-const FOCUSABLE_SELECTOR = [
-  'a[href]',
-  'button:not([disabled])',
-  'input:not([disabled]):not([type="hidden"])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  '[tabindex]:not([tabindex="-1"])',
-].join(', ');
-
-function getFocusableElements(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (el) => el.offsetParent !== null || el === document.activeElement,
-  );
-}
-
 export function Modal({
   open,
   onClose,
@@ -49,81 +35,13 @@ export function Modal({
   const { t } = usePreferences();
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
 
-  useEffect(() => {
-    if (!open) return;
-
-    previousFocusRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const rafId = window.requestAnimationFrame(() => {
-      const panel = panelRef.current;
-      if (!panel) return;
-      const focusable = getFocusableElements(panel);
-      if (focusable[0]) {
-        focusable[0].focus();
-      } else {
-        panel.focus();
-      }
-    });
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        if (closeOnEscape) {
-          event.preventDefault();
-          onCloseRef.current();
-        }
-        return;
-      }
-
-      if (event.key === 'Tab') {
-        const panel = panelRef.current;
-        if (!panel) return;
-        const focusable = getFocusableElements(panel);
-        if (focusable.length === 0) {
-          event.preventDefault();
-          panel.focus();
-          return;
-        }
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (!first || !last) return;
-
-        if (event.shiftKey) {
-          if (
-            document.activeElement === first ||
-            !panel.contains(document.activeElement)
-          ) {
-            event.preventDefault();
-            last.focus();
-          }
-        } else if (
-          document.activeElement === last ||
-          !panel.contains(document.activeElement)
-        ) {
-          event.preventDefault();
-          first.focus();
-        }
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      window.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = previousOverflow;
-      const prev = previousFocusRef.current;
-      if (prev && prev.isConnected) {
-        prev.focus();
-      }
-    };
-  }, [open, closeOnEscape]);
+  useFocusTrap({
+    open,
+    containerRef: panelRef,
+    onEscape: onClose,
+    closeOnEscape,
+  });
 
   if (!open) return null;
 

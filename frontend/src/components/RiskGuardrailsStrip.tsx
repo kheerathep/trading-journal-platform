@@ -278,7 +278,7 @@ export function RiskGuardrailsStrip({
   const todayLossSign = getDecimalSign(status.todayDailyLossAmt);
 
   return (
-    <section className="overflow-hidden rounded-[10px] border border-hairline bg-hull">
+    <section className="surface-card overflow-hidden">
       {showHeaderLink ? (
         <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5">
           <div>

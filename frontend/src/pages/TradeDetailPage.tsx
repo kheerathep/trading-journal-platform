@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { AlertTriangle, ArrowLeft, CheckCircle2, RefreshCw } from 'lucide-react';
 import { useAccount } from '../context/AccountContext';
 import { usePreferences } from '../context/PreferencesContext';
+import { useToast } from '../context/ToastContext';
 import { apiClient } from '../lib/apiClient';
 import {
   formatDecimalString,
@@ -34,6 +35,7 @@ export function TradeDetailPage() {
   const queryClient = useQueryClient();
   const { accounts } = useAccount();
   const { t, intlLocale } = usePreferences();
+  const { showToast } = useToast();
 
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [conflictError, setConflictError] = useState<string | null>(null);
@@ -108,6 +110,7 @@ export function TradeDetailPage() {
       setConflictError(null);
       setSaveError(null);
       setSaveMessage(t('tradeDetail.savedNotice'));
+      showToast(t('tradeDetail.savedNotice'), 'success');
       queryClient.setQueryData(['trade-detail', tradeId], updated);
       reset({
         strategyTag: updated.strategyTag ?? '',
@@ -304,7 +307,7 @@ export function TradeDetailPage() {
       <div className="grid gap-6 xl:grid-cols-[1.55fr_1fr]">
         {/* Left: Position Ledger & Deal Allocations */}
         <div className="space-y-6">
-          <section className="overflow-hidden rounded-[10px] border border-hairline bg-hull">
+          <section className="surface-card overflow-hidden">
             <div className="border-b border-hairline px-5 py-3.5">
               <h2 className="text-sm font-semibold text-cream">
                 {t('tradeDetail.positionSummary')}
@@ -367,7 +370,7 @@ export function TradeDetailPage() {
             </dl>
           </section>
 
-          <section className="overflow-hidden rounded-[10px] border border-hairline bg-hull">
+          <section className="surface-card overflow-hidden">
             <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5">
               <h2 className="text-sm font-semibold text-cream">
                 {t('tradeDetail.dealAllocations', { count: trade.deals.length })}
@@ -461,7 +464,7 @@ export function TradeDetailPage() {
         </div>
 
         {/* Right: 3-Field Trade Journal Review Form */}
-        <aside className="h-fit rounded-[10px] border border-hairline bg-hull p-5 xl:sticky xl:top-20">
+        <aside className="surface-card h-fit p-5 xl:sticky xl:top-20">
           <div className="flex items-center justify-between border-b border-hairline pb-3.5">
             <div>
               <h2 className="text-base font-semibold text-cream">

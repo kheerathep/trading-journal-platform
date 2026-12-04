@@ -62,7 +62,7 @@ export function ForgotPasswordPage() {
         <PreferencesToggle />
       </div>
 
-      <div className="w-full max-w-md rounded-[12px] border border-hairline bg-hull p-7">
+      <div className="surface-card w-full max-w-md rounded-[12px] p-7">
         <Link
           to="/login"
           className="inline-flex items-center gap-1.5 text-xs font-medium text-seafoam underline-offset-4 hover:underline"
@@ -139,7 +139,7 @@ export function ForgotPasswordPage() {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="inline-flex h-10 w-full items-center justify-center rounded-[6px] bg-harbor px-4 text-sm font-semibold text-on-solid transition-colors hover:bg-harbor-bright disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex h-10 w-full items-center justify-center rounded-[6px] bg-harbor px-4 text-sm font-semibold text-on-solid transition-all duration-150 hover:bg-harbor-bright active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {isSubmitting ? t('auth.forgot.submitting') : t('auth.forgot.submit')}
             </button>

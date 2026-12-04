@@ -8,6 +8,8 @@ import { Modal } from './ui/Modal';
 import { ErrorBanner, StatusBadge } from './ui/States';
 import { useAccount } from '../context/AccountContext';
 import { usePreferences } from '../context/PreferencesContext';
+import { useToast } from '../context/ToastContext';
+import { Button } from './ui/Button';
 import { apiClient } from '../lib/apiClient';
 import { formatMoney } from '../lib/formatters';
 import type { TranslationKey } from '../lib/i18n';
@@ -404,6 +406,7 @@ interface AccountsModalProps {
 
 export function AccountsModal({ open, onClose }: AccountsModalProps) {
   const { t } = usePreferences();
+  const { showToast } = useToast();
   const queryClient = useQueryClient();
   const { accounts, setSelectedAccountId } = useAccount();
   const [mode, setMode] = useState<'list' | 'create' | 'edit'>('list');
@@ -430,6 +433,7 @@ export function AccountsModal({ open, onClose }: AccountsModalProps) {
       setSelectedAccountId(created.id);
       setFormError(null);
       setMode('list');
+      showToast(t('accounts.createdToast'), 'success');
     },
     onError: (err) => {
       setFormError(
@@ -456,6 +460,7 @@ export function AccountsModal({ open, onClose }: AccountsModalProps) {
       setFormError(null);
       setEditingAccount(null);
       setMode('list');
+      showToast(t('accounts.updatedToast'), 'success');
     },
     onError: (err) => {
       setFormError(
@@ -473,6 +478,7 @@ export function AccountsModal({ open, onClose }: AccountsModalProps) {
       void queryClient.invalidateQueries({ queryKey: ['mt5-connections'] });
       setConfirmArchiveId(null);
       setFormError(null);
+      showToast(t('accounts.archivedToast'), 'info');
     },
     onError: (err) => {
       setFormError(
@@ -665,16 +671,16 @@ export function AccountsModal({ open, onClose }: AccountsModalProps) {
                     <div className="flex shrink-0 items-center gap-2">
                       {confirming ? (
                         <>
-                          <button
-                            type="button"
+                          <Button
+                            variant="danger"
+                            size="sm"
                             onClick={() => archiveMutation.mutate(acc.id)}
                             disabled={archiveMutation.isPending}
-                            className="h-8 rounded-[6px] bg-loss px-3 text-xs font-semibold text-on-solid hover:bg-loss/90 disabled:opacity-60"
                           >
                             {archiveMutation.isPending
                               ? t('accounts.archiving')
                               : t('accounts.confirmArchive')}
-                          </button>
+                          </Button>
                           <button
                             type="button"
                             onClick={() => setConfirmArchiveId(null)}

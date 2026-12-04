@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Check, Copy, ShieldAlert } from 'lucide-react';
 import { usePreferences } from '../context/PreferencesContext';
+import { useToast } from '../context/ToastContext';
+import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
 import type { Mt5ConnectionTokenResponse } from '../types/mt5';
 
@@ -11,6 +13,7 @@ interface TokenRevealModalProps {
 
 export function TokenRevealModal({ tokenData, onClose }: TokenRevealModalProps) {
   const { t } = usePreferences();
+  const { showToast } = useToast();
   const [copied, setCopied] = useState(false);
 
   if (!tokenData) return null;
@@ -19,9 +22,10 @@ export function TokenRevealModal({ tokenData, onClose }: TokenRevealModalProps) 
     try {
       await navigator.clipboard.writeText(tokenData.integrationToken);
       setCopied(true);
+      showToast(t('common.tokenCopied'), 'success');
       window.setTimeout(() => setCopied(false), 2500);
     } catch {
-      // Fallback: user can still copy directly from the read-only field
+      showToast(t('common.copyFailed'), 'error');
     }
   };
 
@@ -70,11 +74,7 @@ export function TokenRevealModal({ tokenData, onClose }: TokenRevealModalProps) 
               onFocus={(e) => e.currentTarget.select()}
               className="num h-10 min-w-0 flex-1 rounded-[6px] border border-harbor/60 bg-abyss px-3 text-xs text-seafoam"
             />
-            <button
-              type="button"
-              onClick={() => void handleCopy()}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[6px] bg-harbor px-3.5 text-xs font-semibold text-on-solid transition-colors hover:bg-harbor-bright"
-            >
+            <Button variant="primary" size="lg" onClick={() => void handleCopy()}>
               {copied ? (
                 <>
                   <Check className="h-3.5 w-3.5" />
@@ -86,7 +86,7 @@ export function TokenRevealModal({ tokenData, onClose }: TokenRevealModalProps) 
                   {t('tokenReveal.copyBtn')}
                 </>
               )}
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -108,13 +108,9 @@ export function TokenRevealModal({ tokenData, onClose }: TokenRevealModalProps) 
         </dl>
 
         <div className="flex justify-end border-t border-hairline pt-4">
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex h-9 items-center rounded-[6px] border border-hairline-strong bg-deck px-4 text-xs font-semibold text-cream transition-colors hover:bg-deck-hover"
-          >
+          <Button variant="secondary" size="md" onClick={onClose}>
             {t('tokenReveal.savedConfirm')}
-          </button>
+          </Button>
         </div>
       </div>
     </Modal>

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { Check, ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
 import { useAccount } from '../context/AccountContext';
 import { usePreferences } from '../context/PreferencesContext';
+import { useToast } from '../context/ToastContext';
 import { apiClient } from '../lib/apiClient';
 import {
   formatDecimalString,
@@ -21,7 +22,9 @@ import {
   isValidPositiveInteger,
   isValidWarningRatio,
 } from '../lib/validation';
+import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
+import { SkeletonBlock } from '../components/ui/Skeleton';
 import { RiskGuardrailsStrip } from '../components/RiskGuardrailsStrip';
 import {
   EmptyState,
@@ -60,6 +63,7 @@ const DEFAULT_THRESHOLD_BY_TYPE: Record<
 export function RiskMonitorPage() {
   const queryClient = useQueryClient();
   const { t, intlLocale } = usePreferences();
+  const { showToast } = useToast();
   const {
     selectedAccount,
     selectedAccountId,
@@ -257,6 +261,7 @@ export function RiskMonitorPage() {
       setActionError(null);
       setCreateModalOpen(false);
       reset();
+      showToast(t('risk.ruleCreatedToast'));
     },
     onError: (err, variables) => {
       if (variables.accountId !== selectedAccountId) return;
@@ -269,8 +274,12 @@ export function RiskMonitorPage() {
   const toggleRuleMutation = useMutation({
     mutationFn: ({ ruleId, active }: { ruleId: string; active: boolean }) =>
       apiClient.risk.updateRule(ruleId, { active }),
-    onSuccess: () => {
+    onSuccess: (_res, variables) => {
       setActionError(null);
+      showToast(
+        variables.active ? t('risk.ruleToggledOnToast') : t('risk.ruleToggledOffToast'),
+        variables.active ? 'success' : 'info',
+      );
       void queryClient.invalidateQueries({ queryKey: ['risk-rules', selectedAccountId] });
       void queryClient.invalidateQueries({ queryKey: ['risk-status', selectedAccountId] });
     },
@@ -286,6 +295,7 @@ export function RiskMonitorPage() {
     onSuccess: () => {
       setActionError(null);
       setConfirmDeleteRule(null);
+      showToast(t('risk.ruleDeletedToast'), 'info');
       void queryClient.invalidateQueries({ queryKey: ['risk-rules', selectedAccountId] });
       void queryClient.invalidateQueries({ queryKey: ['risk-status', selectedAccountId] });
     },
@@ -305,6 +315,7 @@ export function RiskMonitorPage() {
     mutationFn: apiClient.risk.acknowledgeAlert,
     onSuccess: () => {
       setActionError(null);
+      showToast(t('risk.alertAckToast'));
       void queryClient.invalidateQueries({ queryKey: ['risk-alerts'] });
     },
     onError: (err) => {
@@ -375,18 +386,17 @@ export function RiskMonitorPage() {
           </p>
         </div>
 
-        <button
-          type="button"
+        <Button
+          variant="primary"
           onClick={() => {
             setActionError(null);
             reset();
             setCreateModalOpen(true);
           }}
-          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[6px] bg-harbor px-3.5 text-xs font-semibold text-on-solid transition-colors hover:bg-harbor-bright"
         >
           <Plus className="h-3.5 w-3.5" />
           {t('risk.addRuleBtn')}
-        </button>
+        </Button>
       </div>
 
       {actionError ? (
@@ -411,7 +421,7 @@ export function RiskMonitorPage() {
       {/* Main Split: Rules (Left) + Alert Feed (Right) */}
       <div className="grid gap-6 lg:grid-cols-[0.95fr_1.45fr]">
         {/* Risk Rules Panel */}
-        <section className="h-fit overflow-hidden rounded-[10px] border border-hairline bg-hull">
+        <section className="surface-card h-fit overflow-hidden">
           <div className="flex items-center justify-between border-b border-hairline px-5 py-4">
             <div>
               <h2 className="text-base font-semibold text-cream">
@@ -423,7 +433,21 @@ export function RiskMonitorPage() {
           </div>
 
           {rulesQuery.isLoading ? (
-            <div className="p-5 text-sm text-mist">{t('risk.loadingRules')}</div>
+            <div
+              role="status"
+              aria-label={t('risk.loadingRules')}
+              className="divide-y divide-hairline"
+            >
+              {Array.from({ length: 3 }, (_, idx) => (
+                <div key={idx} className="flex items-center justify-between gap-4 px-5 py-4">
+                  <div className="space-y-2">
+                    <SkeletonBlock className="h-4 w-40" />
+                    <SkeletonBlock className="h-3 w-52" />
+                  </div>
+                  <SkeletonBlock className="h-6 w-16 rounded-full" />
+                </div>
+              ))}
+            </div>
           ) : rulesQuery.isError ? (
             <div className="p-4">
               <ErrorBanner
@@ -536,7 +560,7 @@ export function RiskMonitorPage() {
         </section>
 
         {/* Alert Feed Panel */}
-        <section className="overflow-hidden rounded-[10px] border border-hairline bg-hull">
+        <section className="surface-card overflow-hidden">
           <div className="flex flex-col gap-3 border-b border-hairline px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="text-base font-semibold text-cream">
@@ -570,7 +594,19 @@ export function RiskMonitorPage() {
           </div>
 
           {alertsQuery.isLoading ? (
-            <div className="p-6 text-sm text-mist">{t('risk.loadingAlerts')}</div>
+            <div
+              role="status"
+              aria-label={t('risk.loadingAlerts')}
+              className="divide-y divide-hairline"
+            >
+              {Array.from({ length: 3 }, (_, idx) => (
+                <div key={idx} className="space-y-2.5 px-5 py-4">
+                  <SkeletonBlock className="h-4 w-56" />
+                  <SkeletonBlock className="h-3 w-full max-w-md" />
+                  <SkeletonBlock className="h-3 w-72" />
+                </div>
+              ))}
+            </div>
           ) : alertsQuery.isError ? (
             <div className="p-5">
               <ErrorBanner
@@ -669,17 +705,17 @@ export function RiskMonitorPage() {
                       </div>
 
                       {isOpen ? (
-                        <button
-                          type="button"
+                        <Button
+                          variant="secondary"
+                          size="sm"
                           disabled={isAcknowledgingThis}
                           onClick={() => acknowledgeMutation.mutate(alert.id)}
-                          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[6px] border border-hairline-strong bg-deck px-3 text-xs font-medium text-cream transition-colors hover:bg-deck-hover disabled:opacity-60"
                         >
                           <Check className="h-3.5 w-3.5 text-profit" />
                           {isAcknowledgingThis
                             ? t('risk.acknowledging')
                             : t('risk.acknowledge')}
-                        </button>
+                        </Button>
                       ) : null}
                     </div>
 
@@ -728,26 +764,21 @@ export function RiskMonitorPage() {
         <div className="space-y-4">
           <p className="text-sm leading-relaxed text-mist">{t('risk.deleteBody')}</p>
           <div className="flex justify-end gap-2 border-t border-hairline pt-4">
-            <button
-              type="button"
-              onClick={() => setConfirmDeleteRule(null)}
-              className="h-9 rounded-[6px] border border-hairline-strong bg-deck px-3.5 text-xs font-medium text-mist hover:text-cream"
-            >
+            <Button variant="secondary" onClick={() => setConfirmDeleteRule(null)}>
               {t('common.cancel')}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="danger"
               disabled={deleteRuleMutation.isPending}
               onClick={() => {
                 if (!confirmDeleteRule) return;
                 deleteRuleMutation.mutate(confirmDeleteRule.id);
               }}
-              className="h-9 rounded-[6px] bg-loss px-4 text-xs font-semibold text-on-solid hover:bg-loss/90 disabled:opacity-60"
             >
               {deleteRuleMutation.isPending
                 ? t('common.deleting')
                 : t('risk.deleteConfirm')}
-            </button>
+            </Button>
           </div>
         </div>
       </Modal>
@@ -863,22 +894,18 @@ export function RiskMonitorPage() {
           </label>
 
           <div className="flex justify-end gap-2 border-t border-hairline pt-4">
-            <button
-              type="button"
-              onClick={() => setCreateModalOpen(false)}
-              className="h-9 rounded-[6px] border border-hairline-strong bg-deck px-3.5 text-xs font-medium text-mist hover:text-cream"
-            >
+            <Button variant="secondary" onClick={() => setCreateModalOpen(false)}>
               {t('common.cancel')}
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
+              variant="primary"
               disabled={isSubmitting || createRuleMutation.isPending}
-              className="h-9 rounded-[6px] bg-harbor px-4 text-xs font-semibold text-on-solid hover:bg-harbor-bright disabled:opacity-60"
             >
               {createRuleMutation.isPending
                 ? t('common.saving')
                 : t('risk.createSubmit')}
-            </button>
+            </Button>
           </div>
         </form>
       </Modal>

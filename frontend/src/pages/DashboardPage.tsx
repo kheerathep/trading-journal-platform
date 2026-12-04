@@ -21,10 +21,14 @@ import {
 } from '../lib/formatters';
 import { EquityCurveChart } from '../components/EquityCurveChart';
 import { RiskGuardrailsStrip } from '../components/RiskGuardrailsStrip';
+import { Button } from '../components/ui/Button';
+import {
+  DashboardOverviewSkeleton,
+  TableSkeleton,
+} from '../components/ui/Skeleton';
 import {
   EmptyState,
   ErrorBanner,
-  LoadingState,
   StatusBadge,
 } from '../components/ui/States';
 import type { DigestResponse } from '../types/ai';
@@ -167,7 +171,7 @@ export function DashboardPage() {
   });
 
   if (accountsLoading) {
-    return <LoadingState message={t('common.loadingAccounts')} />;
+    return <DashboardOverviewSkeleton />;
   }
 
   if (accountsError) {
@@ -188,7 +192,7 @@ export function DashboardPage() {
         action={
           <Link
             to="/connections"
-            className="inline-flex h-9 items-center rounded-[6px] bg-harbor px-4 text-sm font-semibold text-on-solid transition-colors hover:bg-harbor-bright"
+            className="inline-flex h-9 items-center rounded-[6px] bg-harbor px-4 text-sm font-semibold text-on-solid shadow-xs transition-all hover:bg-harbor-bright active:scale-[0.985]"
           >
             {t('common.openConnections')}
           </Link>
@@ -276,23 +280,23 @@ export function DashboardPage() {
             />
           </div>
           {fromDate || toDate ? (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="md"
               onClick={() => {
                 setFromDate('');
                 setToDate('');
               }}
-              className="h-9 rounded-[6px] border border-hairline-strong bg-hull px-3 text-xs font-medium text-mist transition-colors hover:bg-deck hover:text-cream"
             >
               {t('dashboard.clearDates')}
-            </button>
+            </Button>
           ) : null}
         </div>
       </div>
 
       {/* Unified Equity & KPI Ledger Centerpiece */}
       {isOverviewLoading ? (
-        <LoadingState message={t('dashboard.loadingAnalytics')} />
+        <DashboardOverviewSkeleton />
       ) : summaryQuery.isError || equityQuery.isError ? (
         <ErrorBanner
           error={summaryQuery.error ?? equityQuery.error}
@@ -303,9 +307,9 @@ export function DashboardPage() {
           }}
         />
       ) : summary && curve ? (
-        <section className="overflow-hidden rounded-[10px] border border-hairline bg-hull">
+        <section className="surface-card overflow-hidden">
           {/* Primary Equity Band */}
-          <div className="flex flex-col gap-5 px-6 py-5 lg:flex-row lg:items-end lg:justify-between">
+          <div className="flex flex-col gap-5 px-6 py-5 xl:flex-row xl:items-end xl:justify-between">
             <div>
               <p className="text-sm text-mist">
                 {t('dashboard.closedLedgerEquity')}{' '}
@@ -326,14 +330,21 @@ export function DashboardPage() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-start gap-x-6 gap-y-2.5 text-xs">
+            <div className="flex flex-wrap items-stretch gap-3 text-xs">
+              {/* Visually separated Live MT5 Telemetry cluster */}
               {showLiveMt5 ? (
-                <>
+                <div className="flex flex-wrap items-start gap-x-5 gap-y-2 rounded-[8px] border border-harbor/35 bg-harbor/10 px-3.5 py-2.5">
+                  <div className="flex items-center gap-1.5 self-center pr-1">
+                    <span className="h-2 w-2 rounded-full bg-profit" aria-hidden="true" />
+                    <span className="text-[11px] font-semibold text-seafoam">
+                      {t('dashboard.liveTelemetryLabel')}
+                    </span>
+                  </div>
                   <div>
                     <span className="block text-slate-muted">
                       {t('dashboard.mt5LiveBalance')}
                     </span>
-                    <span className="num mt-0.5 block text-sm font-medium text-cream">
+                    <span className="num mt-0.5 block text-sm font-semibold text-cream">
                       {formatMoney(selectedAccount.currentBalance, currency)}
                     </span>
                   </div>
@@ -341,62 +352,68 @@ export function DashboardPage() {
                     <span className="block text-slate-muted">
                       {t('dashboard.mt5LiveEquity')}
                     </span>
-                    <span className="num mt-0.5 block text-sm font-medium text-cream">
+                    <span className="num mt-0.5 block text-sm font-semibold text-cream">
                       {formatMoney(selectedAccount.currentEquity, currency)}
                     </span>
                     {hasNonZeroFloating ? (
                       <span
-                        className={`num mt-0.5 block text-[11px] ${pnlColorClass(floatingPnl)}`}
+                        className={`num mt-0.5 block text-[11px] font-medium ${pnlColorClass(floatingPnl)}`}
                       >
                         {formatMoney(floatingPnl, currency, { signed: true })}{' '}
                         {t('dashboard.floatingSuffix')}
                       </span>
                     ) : null}
                   </div>
-                </>
+                </div>
               ) : null}
-              <div>
-                <span className="block text-slate-muted">
-                  {t('dashboard.preLedgerBaseline')}
-                </span>
-                <span className="num mt-0.5 block text-sm font-medium text-cream">
-                  {formatMoney(curve.startingBalance, currency)}
-                </span>
-                {initialInCashFlow ? (
-                  <span className="mt-0.5 block text-[11px] text-slate-muted">
-                    {t('dashboard.initialInCashFlow', {
-                      amount: formatMoney(selectedAccount.initialBalance, currency),
+
+              {/* Closed-Ledger Accounting cluster */}
+              <div className="flex flex-wrap items-start gap-x-5 gap-y-2 rounded-[8px] border border-hairline bg-abyss/45 px-3.5 py-2.5">
+                <div>
+                  <span className="block text-slate-muted">
+                    {t('dashboard.preLedgerBaseline')}
+                  </span>
+                  <span className="num mt-0.5 block text-sm font-medium text-cream">
+                    {formatMoney(curve.startingBalance, currency)}
+                  </span>
+                  {initialInCashFlow ? (
+                    <span className="mt-0.5 block text-[11px] text-slate-muted">
+                      {t('dashboard.initialInCashFlow', {
+                        amount: formatMoney(selectedAccount.initialBalance, currency),
+                      })}
+                    </span>
+                  ) : null}
+                </div>
+                <div>
+                  <span className="block text-slate-muted">
+                    {t('dashboard.netCashFlow')}
+                  </span>
+                  <span className="num mt-0.5 block text-sm font-medium text-cashflow">
+                    {formatMoney(summary.totalNetCashFlow, currency, { signed: true })}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-slate-muted">
+                    {t('dashboard.tradeCount')}
+                  </span>
+                  <span className="num mt-0.5 block text-sm font-medium text-cream">
+                    {t('dashboard.closedOpenCount', {
+                      closed: summary.totalClosedTrades,
+                      open: summary.openTrades,
                     })}
                   </span>
+                </div>
+                {summary.incompleteTrades > 0 ? (
+                  <div className="self-center">
+                    <StatusBadge
+                      label={t('dashboard.incompleteExcluded', {
+                        count: summary.incompleteTrades,
+                      })}
+                      tone="amber"
+                    />
+                  </div>
                 ) : null}
               </div>
-              <div>
-                <span className="block text-slate-muted">
-                  {t('dashboard.netCashFlow')}
-                </span>
-                <span className="num mt-0.5 block text-sm font-medium text-cashflow">
-                  {formatMoney(summary.totalNetCashFlow, currency, { signed: true })}
-                </span>
-              </div>
-              <div>
-                <span className="block text-slate-muted">
-                  {t('dashboard.tradeCount')}
-                </span>
-                <span className="num mt-0.5 block text-sm font-medium text-cream">
-                  {t('dashboard.closedOpenCount', {
-                    closed: summary.totalClosedTrades,
-                    open: summary.openTrades,
-                  })}
-                </span>
-              </div>
-              {summary.incompleteTrades > 0 ? (
-                <StatusBadge
-                  label={t('dashboard.incompleteExcluded', {
-                    count: summary.incompleteTrades,
-                  })}
-                  tone="amber"
-                />
-              ) : null}
             </div>
           </div>
 
@@ -477,7 +494,7 @@ export function DashboardPage() {
       {/* Secondary Asymmetric Split: Recent Trades + Digest / Risk */}
       <div className="grid items-start gap-6 xl:grid-cols-[1.65fr_1fr]">
         {/* Recent Trades */}
-        <section className="h-fit overflow-hidden rounded-[10px] border border-hairline bg-hull">
+        <section className="surface-card h-fit overflow-hidden">
           <div className="flex items-center justify-between border-b border-hairline px-5 py-4">
             <h2 className="text-base font-semibold text-cream">
               {t('dashboard.recentTrades')}
@@ -491,8 +508,12 @@ export function DashboardPage() {
           </div>
 
           {recentTradesQuery.isLoading ? (
-            <div className="p-6 text-sm text-mist">
-              {t('dashboard.loadingRecentTrades')}
+            <div className="p-4">
+              <TableSkeleton
+                rows={5}
+                columns={6}
+                label={t('dashboard.loadingRecentTrades')}
+              />
             </div>
           ) : recentTradesQuery.isError ? (
             <div className="p-5">
@@ -528,7 +549,10 @@ export function DashboardPage() {
                   {recentTrades.map((trade) => (
                     <tr
                       key={trade.id}
-                      onClick={() => navigate(`/trades/${trade.id}`)}
+                      onClick={() => {
+                        if (window.getSelection()?.toString()) return;
+                        navigate(`/trades/${trade.id}`);
+                      }}
                       className="cursor-pointer transition-colors hover:bg-deck/60 has-[a:focus-visible]:bg-deck/75"
                     >
                       <td className="px-5 py-3">
@@ -586,7 +610,7 @@ export function DashboardPage() {
                         {formatDecimalString(trade.openedVolume, 2)}
                       </td>
                       <td
-                        className={`num px-5 py-3 text-right font-medium ${pnlColorClass(trade.realizedNetPnl)}`}
+                        className={`num px-5 py-3 text-right font-semibold ${pnlColorClass(trade.realizedNetPnl)}`}
                       >
                         {formatMoney(trade.realizedNetPnl, currency, { signed: true })}
                       </td>
@@ -600,7 +624,7 @@ export function DashboardPage() {
 
         {/* Account Digest & Risk Status */}
         <section className="flex flex-col gap-5">
-          <div className="rounded-[10px] border border-hairline bg-hull p-5">
+          <div className="surface-card p-5">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold text-cream">
@@ -610,17 +634,17 @@ export function DashboardPage() {
                   {t('dashboard.digestSubtitle')}
                 </p>
               </div>
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                size="sm"
                 onClick={() => digestMutation.mutate(selectedAccountId)}
                 disabled={digestMutation.isPending}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-[6px] bg-harbor px-3 py-1.5 text-xs font-semibold text-on-solid transition-colors hover:bg-harbor-bright disabled:opacity-60"
               >
                 <FileText className="h-3.5 w-3.5" />
                 {digestMutation.isPending
                   ? t('dashboard.generatingDigest')
                   : t('dashboard.generateDigest')}
-              </button>
+              </Button>
             </div>
 
             {digestError ? (
@@ -664,16 +688,17 @@ export function DashboardPage() {
                   placeholder={t('dashboard.askPlaceholder')}
                   className="h-9 min-w-0 flex-1 rounded-[6px] border border-hairline-strong bg-deck px-3 text-xs text-cream placeholder:text-slate-muted focus:border-seafoam"
                 />
-                <button
+                <Button
                   type="submit"
+                  variant="secondary"
+                  size="md"
                   disabled={isAskingForm || askMutation.isPending}
-                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[6px] border border-hairline-strong bg-deck px-3 text-xs font-medium text-cream transition-colors hover:bg-deck-hover disabled:opacity-50"
                 >
                   <Send className="h-3.5 w-3.5" />
                   {askMutation.isPending
                     ? t('dashboard.askingBtn')
                     : t('dashboard.askBtn')}
-                </button>
+                </Button>
               </div>
               {askErrors.question ? (
                 <p className="text-xs text-loss">{askErrors.question.message}</p>
@@ -682,7 +707,7 @@ export function DashboardPage() {
           </div>
 
           {/* Open Risk Alerts Snapshot */}
-          <div className="rounded-[10px] border border-hairline bg-hull p-5">
+          <div className="surface-card p-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <ShieldAlert className="h-4 w-4 text-seafoam" />
