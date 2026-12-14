@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tradingjournal.platform.account.TradingAccountRepository;
 import com.tradingjournal.platform.auth.UserRepository;
+import com.tradingjournal.platform.intelligence.DataQualitySnapshotRepository;
+import com.tradingjournal.platform.intelligence.FactDailyTradingMetricRepository;
 import com.tradingjournal.platform.mt5.Mt5DealRepository;
 import com.tradingjournal.platform.mt5.Mt5Integration;
 import com.tradingjournal.platform.mt5.Mt5IntegrationRepository;
@@ -69,6 +71,8 @@ class Phase6HardeningIT {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
+    @Autowired private DataQualitySnapshotRepository dataQualitySnapshotRepository;
+    @Autowired private FactDailyTradingMetricRepository factDailyTradingMetricRepository;
     @Autowired private RiskAlertRepository riskAlertRepository;
     @Autowired private RiskRuleRepository riskRuleRepository;
     @Autowired private TradeDealAllocationRepository allocationRepository;
@@ -80,6 +84,8 @@ class Phase6HardeningIT {
 
     @BeforeEach
     void cleanDb() {
+        dataQualitySnapshotRepository.deleteAll();
+        factDailyTradingMetricRepository.deleteAll();
         riskAlertRepository.deleteAll();
         riskRuleRepository.deleteAll();
         allocationRepository.deleteAll();

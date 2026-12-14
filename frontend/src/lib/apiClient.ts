@@ -32,6 +32,12 @@ import type {
   Mt5ConnectionTokenResponse,
 } from '../types/mt5';
 import type {
+  DailyMartRow,
+  DataIntelligenceOverview,
+  DataQualityReport,
+  ExportFormat,
+} from '../types/intelligence';
+import type {
   AccountRiskStatusResponse,
   AlertStatus,
   CreateRiskRuleRequest,
@@ -434,5 +440,105 @@ export const apiClient = {
           body: payload,
         },
       ),
+  },
+
+  intelligence: {
+    getOverview: (accountId: string, params?: { from?: string; to?: string }) =>
+      request<DataIntelligenceOverview>(
+        `/api/v1/intelligence/accounts/${encodeURIComponent(accountId)}/overview`,
+        {
+          query: {
+            from: params?.from,
+            to: params?.to,
+          },
+        },
+      ),
+    getDataQuality: (accountId: string) =>
+      request<DataQualityReport>(
+        `/api/v1/intelligence/accounts/${encodeURIComponent(accountId)}/data-quality`,
+      ),
+    getDailyMart: (accountId: string, params?: { from?: string; to?: string }) =>
+      request<DailyMartRow[]>(
+        `/api/v1/intelligence/accounts/${encodeURIComponent(accountId)}/daily-mart`,
+        {
+          query: {
+            from: params?.from,
+            to: params?.to,
+          },
+        },
+      ),
+    refreshMart: (accountId: string) =>
+      request<DataQualityReport>(
+        `/api/v1/intelligence/accounts/${encodeURIComponent(accountId)}/refresh`,
+        { method: 'POST' },
+      ),
+    exportDataset: async (
+      accountId: string,
+      format: ExportFormat,
+      params?: { from?: string; to?: string },
+    ): Promise<{ blob: Blob; filename: string }> => {
+      const headers: Record<string, string> = {
+        Accept: format === 'csv' ? 'text/csv, application/json' : 'application/json',
+      };
+      const token = getStoredAccessToken();
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+
+      let response: Response;
+      try {
+        response = await fetch(
+          buildUrl(
+            `/api/v1/intelligence/accounts/${encodeURIComponent(accountId)}/export`,
+            {
+              format,
+              from: params?.from,
+              to: params?.to,
+            },
+          ),
+          {
+            method: 'GET',
+            headers,
+          },
+        );
+      } catch {
+        throw new ApiRequestError(
+          0,
+          'NETWORK_ERROR',
+          'Unable to reach the trading journal server. Check that the backend is running.',
+        );
+      }
+
+      if (!response.ok) {
+        if (response.status === 401) {
+          setStoredAccessToken(null);
+          unauthorizedHandler?.();
+        }
+
+        const contentType = response.headers.get('content-type') ?? '';
+        const isJson = contentType.includes('application/json');
+        const payload = isJson ? await response.json().catch(() => null) : null;
+        const apiError = payload as Partial<ApiErrorResponse> | null;
+        throw new ApiRequestError(
+          response.status,
+          apiError?.errorCode ?? `HTTP_${response.status}`,
+          apiError?.message ?? `Request failed with status ${response.status}.`,
+          apiError?.validationErrors ?? null,
+        );
+      }
+
+      const fallbackFilename = `meridian-gold-trades.${format}`;
+      const contentDisposition = response.headers.get('content-disposition');
+      const quotedMatch = contentDisposition
+        ? /filename="([^"]+)"/i.exec(contentDisposition)
+        : null;
+      const unquotedMatch = contentDisposition
+        ? /filename=([^;\s]+)/i.exec(contentDisposition)
+        : null;
+      const filename =
+        quotedMatch?.[1] ?? unquotedMatch?.[1] ?? fallbackFilename;
+      const blob = await response.blob();
+      return { blob, filename };
+    },
   },
 };

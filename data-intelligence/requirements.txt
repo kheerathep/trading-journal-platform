@@ -1,0 +1,14 @@
+# Trading Journal Platform — Data Intelligence Python Stack
+# Core dependencies for DuckDB SQL analytics, Monte Carlo simulation,
+# chart generation, and Jupyter EDA notebooks.
+# Note: `fixtures/mt5/seed_intelligence_demo.py` uses Python 3 stdlib only,
+# and `scripts/run_intelligence_analysis.py` gracefully falls back to stdlib
+# when optional packages are not installed.
+
+pandas>=2.2.0
+numpy>=1.26.0
+duckdb>=1.0.0
+matplotlib>=3.8.0
+
+# Optional (uncomment for interactive notebook editing):
+# jupyterlab>=4.0.0

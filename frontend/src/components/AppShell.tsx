@@ -5,6 +5,7 @@ import {
   AlertCircle,
   ArrowLeftRight,
   CalendarDays,
+  Database,
   KeyRound,
   LayoutDashboard,
   Link2,
@@ -108,6 +109,12 @@ export function AppShell() {
   const navItems = [
     { to: '/', label: t('nav.overview'), icon: LayoutDashboard, end: true },
     { to: '/calendar', label: t('nav.calendar'), icon: CalendarDays, end: false },
+    {
+      to: '/intelligence',
+      label: t('nav.intelligence'),
+      icon: Database,
+      end: false,
+    },
     { to: '/trades', label: t('nav.trades'), icon: ArrowLeftRight, end: false },
     { to: '/connections', label: t('nav.connections'), icon: Link2, end: false },
     {

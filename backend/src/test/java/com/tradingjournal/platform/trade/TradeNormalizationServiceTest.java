@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tradingjournal.platform.account.TradingAccountRepository;
 import com.tradingjournal.platform.auth.UserRepository;
+import com.tradingjournal.platform.intelligence.DataQualitySnapshotRepository;
+import com.tradingjournal.platform.intelligence.FactDailyTradingMetricRepository;
 import com.tradingjournal.platform.mt5.EaTokenAuthenticationFilter;
 import com.tradingjournal.platform.mt5.Mt5DealRepository;
 import com.tradingjournal.platform.mt5.Mt5IntegrationRepository;
@@ -69,6 +71,12 @@ class TradeNormalizationServiceTest {
     private TradingAccountRepository tradingAccountRepository;
 
     @Autowired
+    private DataQualitySnapshotRepository dataQualitySnapshotRepository;
+
+    @Autowired
+    private FactDailyTradingMetricRepository factDailyTradingMetricRepository;
+
+    @Autowired
     private RiskAlertRepository riskAlertRepository;
 
     @Autowired
@@ -79,6 +87,8 @@ class TradeNormalizationServiceTest {
 
     @BeforeEach
     void cleanDb() {
+        dataQualitySnapshotRepository.deleteAll();
+        factDailyTradingMetricRepository.deleteAll();
         riskAlertRepository.deleteAll();
         riskRuleRepository.deleteAll();
         allocationRepository.deleteAll();

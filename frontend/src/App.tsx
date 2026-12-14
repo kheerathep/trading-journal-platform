@@ -29,6 +29,11 @@ const DashboardPage = lazy(() =>
 const CalendarPage = lazy(() =>
   import('./pages/CalendarPage').then((m) => ({ default: m.CalendarPage })),
 );
+const DataIntelligencePage = lazy(() =>
+  import('./pages/DataIntelligencePage').then((m) => ({
+    default: m.DataIntelligencePage,
+  })),
+);
 const TradesPage = lazy(() =>
   import('./pages/TradesPage').then((m) => ({ default: m.TradesPage })),
 );
@@ -85,6 +90,10 @@ export function App() {
                       <Route element={<AppShell />}>
                         <Route index element={<DashboardPage />} />
                         <Route path="/calendar" element={<CalendarPage />} />
+                        <Route
+                          path="/intelligence"
+                          element={<DataIntelligencePage />}
+                        />
                         <Route path="/trades" element={<TradesPage />} />
                         <Route path="/trades/:tradeId" element={<TradeDetailPage />} />
                         <Route path="/connections" element={<ConnectionsPage />} />

@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tradingjournal.platform.account.TradingAccount;
 import com.tradingjournal.platform.account.TradingAccountRepository;
 import com.tradingjournal.platform.auth.UserRepository;
+import com.tradingjournal.platform.intelligence.DataQualitySnapshotRepository;
+import com.tradingjournal.platform.intelligence.FactDailyTradingMetricRepository;
 import com.tradingjournal.platform.risk.RiskAlertRepository;
 import com.tradingjournal.platform.risk.RiskRuleRepository;
 import com.tradingjournal.platform.trade.TradeDealAllocationRepository;
@@ -98,6 +100,12 @@ class Mt5SyncIdempotencyTest {
     private TradeRepository tradeRepository;
 
     @Autowired
+    private DataQualitySnapshotRepository dataQualitySnapshotRepository;
+
+    @Autowired
+    private FactDailyTradingMetricRepository factDailyTradingMetricRepository;
+
+    @Autowired
     private RiskAlertRepository riskAlertRepository;
 
     @Autowired
@@ -122,6 +130,8 @@ class Mt5SyncIdempotencyTest {
     @BeforeEach
     void setUpAccountAndIntegration() throws Exception {
         eventRecorder.clear();
+        dataQualitySnapshotRepository.deleteAll();
+        factDailyTradingMetricRepository.deleteAll();
         riskAlertRepository.deleteAll();
         riskRuleRepository.deleteAll();
         tradeDealAllocationRepository.deleteAll();

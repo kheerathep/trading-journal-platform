@@ -7,6 +7,7 @@ import com.tradingjournal.platform.trade.dto.TradeDetailResponse;
 import com.tradingjournal.platform.trade.dto.TradeSummaryResponse;
 import com.tradingjournal.platform.trade.dto.UpdateTradeJournalRequest;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -24,6 +25,7 @@ public class TradeJournalService {
     private final TradeRepository tradeRepository;
     private final TradeDealAllocationRepository allocationRepository;
     private final TradingAccountRepository tradingAccountRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional(readOnly = true)
     public PagedTradeResponse listTrades(
@@ -105,6 +107,7 @@ public class TradeJournalService {
         }
 
         Trade saved = tradeRepository.saveAndFlush(trade);
+        eventPublisher.publishEvent(new TradeJournalUpdatedEvent(saved.getTradingAccount().getId(), saved.getId()));
         List<TradeDealAllocation> allocations = allocationRepository.findAllByTradeIdWithDealOrderByDealTimeAsc(saved.getId());
         return TradeDetailResponse.from(saved, allocations);
     }
