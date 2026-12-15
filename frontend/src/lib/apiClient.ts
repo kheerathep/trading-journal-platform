@@ -527,8 +527,22 @@ export const apiClient = {
         );
       }
 
-      const fallbackFilename = `meridian-gold-trades.${format}`;
+      const fallbackFilename = `meridian-gold-trades-${new Date().toISOString().slice(0, 10)}.${format}`;
       const contentDisposition = response.headers.get('content-disposition');
+      let rfc5987Filename: string | null = null;
+      if (contentDisposition) {
+        const rfc5987Match = /filename\*=UTF-8''([^;\s]+)/i.exec(contentDisposition);
+        if (rfc5987Match?.[1]) {
+          try {
+            const decoded = decodeURIComponent(rfc5987Match[1]);
+            if (decoded.trim()) {
+              rfc5987Filename = decoded;
+            }
+          } catch {
+            rfc5987Filename = null;
+          }
+        }
+      }
       const quotedMatch = contentDisposition
         ? /filename="([^"]+)"/i.exec(contentDisposition)
         : null;
@@ -536,7 +550,7 @@ export const apiClient = {
         ? /filename=([^;\s]+)/i.exec(contentDisposition)
         : null;
       const filename =
-        quotedMatch?.[1] ?? unquotedMatch?.[1] ?? fallbackFilename;
+        rfc5987Filename ?? quotedMatch?.[1] ?? unquotedMatch?.[1] ?? fallbackFilename;
       const blob = await response.blob();
       return { blob, filename };
     },

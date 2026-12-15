@@ -10,4 +10,6 @@ public interface DataQualitySnapshotRepository extends JpaRepository<DataQuality
     List<DataQualitySnapshot> findTop10ByTradingAccountIdOrderByEvaluatedAtUtcDesc(String tradingAccountId);
 
     Optional<DataQualitySnapshot> findTopByTradingAccountIdOrderByEvaluatedAtUtcDesc(String tradingAccountId);
+
+    long countByTradingAccountId(String tradingAccountId);
 }

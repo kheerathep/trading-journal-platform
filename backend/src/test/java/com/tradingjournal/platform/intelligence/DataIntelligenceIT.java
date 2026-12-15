@@ -2,6 +2,7 @@ package com.tradingjournal.platform.intelligence;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.tradingjournal.platform.account.TradingAccount;
 import com.tradingjournal.platform.account.TradingAccountRepository;
 import com.tradingjournal.platform.auth.UserRepository;
 import com.tradingjournal.platform.mt5.Mt5DealRepository;
@@ -10,30 +11,38 @@ import com.tradingjournal.platform.risk.RiskAlertRepository;
 import com.tradingjournal.platform.risk.RiskRuleRepository;
 import com.tradingjournal.platform.trade.Trade;
 import com.tradingjournal.platform.trade.TradeDealAllocationRepository;
+import com.tradingjournal.platform.trade.TradeJournalUpdatedEvent;
 import com.tradingjournal.platform.trade.TradeRepository;
+import com.tradingjournal.platform.trade.TradesNormalizedEvent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -71,6 +80,9 @@ class DataIntelligenceIT {
     @Autowired private Mt5IntegrationRepository mt5IntegrationRepository;
     @Autowired private TradingAccountRepository tradingAccountRepository;
     @Autowired private UserRepository userRepository;
+    @Autowired private GoldMartRefreshEventListener goldMartRefreshEventListener;
+    @Autowired private ApplicationEventPublisher eventPublisher;
+    @Autowired private TransactionTemplate transactionTemplate;
 
     @BeforeEach
     void cleanDb() {
@@ -347,6 +359,223 @@ class DataIntelligenceIT {
                 .param("format", "json")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + userB.jwt))
             .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void validatesDateRangeAndMalformedParamsExposesCorsContentDispositionSanitizesCsvAndWindowsOverviewAnomalies() throws Exception {
+        // Offset timezone "+07:00" and formula-prefixed symbol "=EVIL|SYM" verify CWE-1236 neutralization
+        AccountFixture fx = provisionAccount(
+            "intel.hardening@example.com",
+            "Hardening Book",
+            "ICMarketsSC-Demo",
+            "81000033",
+            "+07:00",
+            "10000.0000"
+        );
+
+        postBatch(fx.eaToken, "ICMarketsSC-Demo", "81000033", List.of(
+            deal("902001", "802001", "702001", "=EVIL|SYM", "BUY", "IN", "0.1000", "2650.0000", "0.0000", "-1.0000", "0.0000", "0.0000",
+                brokerTimeMs("2026-11-26T08:00:00Z")),
+            deal("902002", "802002", "702001", "=EVIL|SYM", "SELL", "OUT", "0.1000", "2645.0000", "-48.0000", "-1.0000", "0.0000", "0.0000",
+                brokerTimeMs("2026-11-26T08:45:00Z")),
+            // Opened 5 min after Pos 1 loss -> boundary revenge trade when overview window starts at 08:46:00Z
+            deal("902003", "802003", "702002", "EURUSD", "BUY", "IN", "0.1000", "1.0500", "0.0000", "-1.0000", "0.0000", "0.0000",
+                brokerTimeMs("2026-11-26T08:50:00Z")),
+            deal("902004", "802004", "702002", "EURUSD", "SELL", "OUT", "0.1000", "1.0482", "-18.0000", "-1.0000", "0.0000", "0.0000",
+                brokerTimeMs("2026-11-26T09:20:00Z"))
+        ));
+
+        // 1. Inverted date range (from > to) -> 400 INVALID_DATE_RANGE
+        mockMvc.perform(get("/api/v1/intelligence/accounts/" + fx.accountId + "/overview")
+                .param("from", "2026-11-27T00:00:00Z")
+                .param("to", "2026-11-26T00:00:00Z")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + fx.jwt))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("INVALID_DATE_RANGE"));
+
+        mockMvc.perform(get("/api/v1/intelligence/accounts/" + fx.accountId + "/daily-mart")
+                .param("from", "2026-11-27")
+                .param("to", "2026-11-26")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + fx.jwt))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("INVALID_DATE_RANGE"));
+
+        mockMvc.perform(get("/api/v1/intelligence/accounts/" + fx.accountId + "/export")
+                .param("format", "csv")
+                .param("from", "2026-11-27T00:00:00Z")
+                .param("to", "2026-11-26T00:00:00Z")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + fx.jwt))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("INVALID_DATE_RANGE"));
+
+        mockMvc.perform(get("/api/v1/intelligence/accounts/" + fx.accountId + "/export")
+                .param("format", "json")
+                .param("from", "2026-11-27T00:00:00Z")
+                .param("to", "2026-11-26T00:00:00Z")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + fx.jwt))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("INVALID_DATE_RANGE"));
+
+        // 2. Malformed query parameters -> 400 INVALID_PARAMETER (no stack traces)
+        MvcResult badParamRes = mockMvc.perform(get("/api/v1/intelligence/accounts/" + fx.accountId + "/overview")
+                .param("from", "not-a-date")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + fx.jwt))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("INVALID_PARAMETER"))
+            .andReturn();
+        assertThat(badParamRes.getResponse().getContentAsString())
+            .doesNotContain("Exception")
+            .doesNotContain("at com.");
+
+        mockMvc.perform(get("/api/v1/intelligence/accounts/" + fx.accountId + "/daily-mart")
+                .param("from", "not-a-date")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + fx.jwt))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("INVALID_PARAMETER"));
+
+        mockMvc.perform(get("/api/v1/intelligence/accounts/" + fx.accountId + "/export")
+                .param("format", "csv")
+                .param("to", "not-a-date")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + fx.jwt))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("INVALID_PARAMETER"));
+
+        // 3. CORS preflight & cross-origin export expose Content-Disposition
+        mockMvc.perform(options("/api/v1/intelligence/accounts/" + fx.accountId + "/export")
+                .header(HttpHeaders.ORIGIN, "http://localhost:5173")
+                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET")
+                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "Authorization"))
+            .andExpect(status().isOk())
+            .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:5173"));
+
+        MvcResult corsExport = mockMvc.perform(get("/api/v1/intelligence/accounts/" + fx.accountId + "/export")
+                .param("format", "csv")
+                .header(HttpHeaders.ORIGIN, "http://localhost:5173")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + fx.jwt))
+            .andExpect(status().isOk())
+            .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:5173"))
+            .andExpect(header().string(
+                HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
+                org.hamcrest.Matchers.containsString(HttpHeaders.CONTENT_DISPOSITION)
+            ))
+            .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, org.hamcrest.Matchers.containsString(".csv")))
+            .andReturn();
+
+        // 4. CSV sanitizes offset timezone ("+07:00") and formula-prefixed symbol ("=EVIL|SYM")
+        String csvBody = corsExport.getResponse().getContentAsString();
+        assertThat(csvBody).contains("'+07:00");
+        assertThat(csvBody).contains("'=EVIL|SYM");
+
+        // 5. Windowed overview still detects boundary revenge trade whose predecessor closed before `from`
+        mockMvc.perform(get("/api/v1/intelligence/accounts/" + fx.accountId + "/overview")
+                .param("from", "2026-11-26T08:46:00Z")
+                .param("to", "2026-11-26T10:00:00Z")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + fx.jwt))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.quant.closedTradeCount").value(1))
+            .andExpect(jsonPath("$.anomalies.revengeTradeCount").value(1))
+            .andExpect(jsonPath("$.anomalies.revengeNetPnl").value("-20.0000"))
+            .andExpect(jsonPath("$.anomalies.nonRevengeNetPnl").value("0.0000"));
+    }
+
+    @Test
+    void goldMartPrunesSnapshotsBeyondRetentionCapAndPreservesRefreshedAtOnUnchangedDays() throws Exception {
+        AccountFixture fxA = provisionAccount(
+            "intel.retain.a@example.com",
+            "Retention A",
+            "ICMarketsSC-Demo",
+            "81000041",
+            "UTC",
+            "10000.0000"
+        );
+        AccountFixture fxB = provisionAccount(
+            "intel.retain.b@example.com",
+            "Retention B",
+            "ICMarketsSC-Demo",
+            "81000042",
+            "UTC",
+            "10000.0000"
+        );
+
+        postBatch(fxA.eaToken, "ICMarketsSC-Demo", "81000041", List.of(
+            deal("903001", "803001", "703001", "XAUUSD", "BUY", "IN", "0.1000", "2650.0000", "0.0000", "-1.0000", "0.0000", "0.0000",
+                brokerTimeMs("2026-11-26T08:00:00Z")),
+            deal("903002", "803002", "703001", "XAUUSD", "SELL", "OUT", "0.1000", "2655.0000", "52.0000", "-1.0000", "0.0000", "0.0000",
+                brokerTimeMs("2026-11-26T08:15:00Z"))
+        ));
+
+        // Create 1 snapshot on account B to confirm pruning is strictly scoped by trading_account_id
+        mockMvc.perform(post("/api/v1/intelligence/accounts/" + fxB.accountId + "/refresh")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + fxB.jwt))
+            .andExpect(status().isOk());
+        assertThat(dataQualitySnapshotRepository.countByTradingAccountId(fxB.accountId)).isEqualTo(1L);
+
+        // Pin existing daily mart row's refreshedAtUtc in the past to verify unchanged days are not dirtied
+        Instant pinnedRefreshedAt = Instant.parse("2026-01-01T00:00:00Z");
+        FactDailyTradingMetric dailyRow = factDailyTradingMetricRepository
+            .findAllByTradingAccountIdOrderByTradeDateLocalAsc(fxA.accountId)
+            .get(0);
+        dailyRow.setRefreshedAtUtc(pinnedRefreshedAt);
+        factDailyTradingMetricRepository.saveAndFlush(dailyRow);
+
+        // Seed 52 older snapshots on account A (total 53 before refresh -> 54 on insert -> pruned to 50)
+        TradingAccount accountA = tradingAccountRepository.findById(fxA.accountId).orElseThrow();
+        Instant oldBase = Instant.parse("2026-02-01T00:00:00Z");
+        List<DataQualitySnapshot> seeded = new ArrayList<>(52);
+        for (int i = 0; i < 52; i++) {
+            seeded.add(DataQualitySnapshot.builder()
+                .tradingAccount(accountA)
+                .bronzeDealCount(2)
+                .silverTradeCount(1)
+                .goldDailyRowCount(1)
+                .unallocatedTradingDeals(0)
+                .incompleteTradeCount(0)
+                .bronzeNetPnl(new BigDecimal("50.0000"))
+                .silverNetPnl(new BigDecimal("50.0000"))
+                .reconciliationDiff(BigDecimal.ZERO.setScale(4))
+                .reconciliationPassed(true)
+                .journalCompletenessPct(BigDecimal.ZERO.setScale(4))
+                .overallQualityScore(new BigDecimal("80.00"))
+                .evaluatedAtUtc(oldBase.plusSeconds(i))
+                .build());
+        }
+        dataQualitySnapshotRepository.saveAllAndFlush(seeded);
+        assertThat(dataQualitySnapshotRepository.countByTradingAccountId(fxA.accountId)).isEqualTo(53L);
+
+        // Trigger refresh -> prunes account A back to exactly 50, leaves account B untouched, preserves pinnedRefreshedAt
+        mockMvc.perform(post("/api/v1/intelligence/accounts/" + fxA.accountId + "/refresh")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + fxA.jwt))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.recentSnapshots.length()").value(10));
+
+        assertThat(dataQualitySnapshotRepository.countByTradingAccountId(fxA.accountId)).isEqualTo(50L);
+        assertThat(dataQualitySnapshotRepository.countByTradingAccountId(fxB.accountId)).isEqualTo(1L);
+
+        FactDailyTradingMetric afterRefresh = factDailyTradingMetricRepository
+            .findAllByTradingAccountIdOrderByTradeDateLocalAsc(fxA.accountId)
+            .get(0);
+        assertThat(afterRefresh.getRefreshedAtUtc()).isEqualTo(pinnedRefreshedAt);
+    }
+
+    @Test
+    void postCommitListenerDoesNotLeakUnexpectedRollbackExceptionWhenGoldMartFails() {
+        String missingAccountId = "00000000-0000-0000-0000-000000000000";
+        String missingTradeId = "00000000-0000-0000-0000-000000000001";
+
+        // Both @Transactional(REQUIRES_NEW) listener entrypoints must swallow GoldMartService runtime exceptions
+        // and mark their local TransactionStatus rollback-only without leaking UnexpectedRollbackException
+        assertThatCode(() -> goldMartRefreshEventListener.onTradesNormalized(
+            new TradesNormalizedEvent(missingAccountId, 1)
+        )).doesNotThrowAnyException();
+
+        assertThatCode(() -> goldMartRefreshEventListener.onTradeJournalUpdated(
+            new TradeJournalUpdatedEvent(missingAccountId, missingTradeId)
+        )).doesNotThrowAnyException();
+
+        // End-to-end AFTER_COMMIT publication through TransactionTemplate must also commit cleanly without leaking
+        assertThatCode(() -> transactionTemplate.executeWithoutResult(status ->
+            eventPublisher.publishEvent(new TradeJournalUpdatedEvent(missingAccountId, missingTradeId))
+        )).doesNotThrowAnyException();
     }
 
     private long brokerTimeMs(String utcIso) {

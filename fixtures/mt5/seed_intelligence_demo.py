@@ -299,8 +299,8 @@ class TradeRecord:
             self.trading_account_id,
             sanitize_csv_cell(ACCOUNT_NAME),
             ACCOUNT_CURRENCY,
-            ACCOUNT_TIMEZONE,
-            self.symbol,
+            sanitize_csv_cell(ACCOUNT_TIMEZONE),
+            sanitize_csv_cell(self.symbol),
             self.direction,
             self.status,
             format_utc_iso(self.opened_at_utc),
@@ -1555,17 +1555,19 @@ def seed_live_api(dataset: DemoDataset, api_base: str, email: str, password: str
     if status in (200, 201) and isinstance(reg_resp, dict) and isinstance(reg_resp.get("accessToken"), str):
         jwt_token = str(reg_resp["accessToken"])
         print("    Registered new demo user.")
-    else:
-        status, login_resp = http_json_request(
+    elif status == 409:
+        login_status, login_resp = http_json_request(
             "POST",
             f"{base}/api/v1/auth/login",
             body={"email": email, "password": password},
         )
-        if status == 200 and isinstance(login_resp, dict) and isinstance(login_resp.get("accessToken"), str):
+        if login_status == 200 and isinstance(login_resp, dict) and isinstance(login_resp.get("accessToken"), str):
             jwt_token = str(login_resp["accessToken"])
             print("    Signed in as existing demo user.")
         else:
-            raise RuntimeError(f"Authentication failed: {describe_api_error(status, login_resp)}")
+            raise RuntimeError(f"Authentication failed: {describe_api_error(login_status, login_resp)}")
+    else:
+        raise RuntimeError(f"Registration failed: {describe_api_error(status, reg_resp)}")
 
     auth_headers = {"Authorization": f"Bearer {jwt_token}"}
 
@@ -1591,21 +1593,26 @@ def seed_live_api(dataset: DemoDataset, api_base: str, email: str, password: str
     if status in (200, 201) and isinstance(acc_resp, dict) and isinstance(acc_resp.get("id"), str):
         account_id = str(acc_resp["id"])
         print(f"    Created account: {account_id}")
-    else:
+    elif status == 409:
         list_status, accounts = http_json_request("GET", f"{base}/api/v1/accounts", headers=auth_headers)
         if list_status != 200 or not isinstance(accounts, list):
             raise RuntimeError(f"Failed to list accounts: {describe_api_error(list_status, accounts)}")
         for acc in accounts:
             if (
                 isinstance(acc, dict)
+                and acc.get("accountStatus") == "ACTIVE"
                 and acc.get("mt5Server") == MT5_SERVER
                 and acc.get("mt5LoginMasked") == MT5_LOGIN_MASKED
             ):
                 account_id = str(acc["id"])
                 break
         if not account_id:
-            raise RuntimeError(f"Failed to create or locate demo account: {describe_api_error(status, acc_resp)}")
-        print(f"    Found existing account: {account_id}")
+            raise RuntimeError(
+                f"Failed to locate ACTIVE demo account after conflict: {describe_api_error(status, acc_resp)}"
+            )
+        print(f"    Found existing active account: {account_id}")
+    else:
+        raise RuntimeError(f"Failed to create demo account: {describe_api_error(status, acc_resp)}")
 
     # 3. Create or Rotate MT5 Integration Token (keep token strictly in memory)
     print("==> 3. Provisioning MT5 integration token (kept in memory only)")
@@ -1841,17 +1848,21 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--anchor-date",
         default=None,
-        help="Optional UTC anchor date (YYYY-MM-DD). Defaults to current UTC midnight.",
+        help="Optional UTC anchor date (YYYY-MM-DD). Defaults to the most recent Monday 00:00 UTC.",
     )
     return parser.parse_args(argv)
 
 
-def resolve_anchor_midnight_utc(anchor_date_str: str | None) -> datetime:
+def resolve_anchor_midnight_utc(
+    anchor_date_str: str | None,
+    now_utc: datetime | None = None,
+) -> datetime:
     if anchor_date_str:
         parsed = date.fromisoformat(anchor_date_str)
         return datetime.combine(parsed, time(0, 0), tzinfo=timezone.utc)
-    now_utc = datetime.now(timezone.utc)
-    return now_utc.replace(hour=0, minute=0, second=0, microsecond=0)
+    ref_utc = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    midnight = ref_utc.replace(hour=0, minute=0, second=0, microsecond=0)
+    return midnight - timedelta(days=midnight.weekday())
 
 
 def main(argv: list[str]) -> int:

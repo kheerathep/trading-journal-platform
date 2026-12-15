@@ -14,6 +14,7 @@ import com.tradingjournal.platform.intelligence.dto.QuantMetricsResponse;
 import com.tradingjournal.platform.trade.Trade;
 import com.tradingjournal.platform.trade.TradeRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,10 +25,11 @@ import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -38,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class DataIntelligenceService {
@@ -106,8 +109,9 @@ public class DataIntelligenceService {
         Instant fromUtc,
         Instant toUtc
     ) {
+        validateInstantRange(fromUtc, toUtc);
         TradingAccount account = findOwnedAccount(accountId, userId);
-        ZoneId accountZone = ZoneId.of(account.getTimezone());
+        ZoneId accountZone = resolveZone(account.getTimezone());
 
         List<Trade> allClosed = tradeRepository.findAllByTradingAccountIdAndStatusOrderByClosedAtUtcAscIdAsc(
             account.getId(), Trade.Status.CLOSED
@@ -150,7 +154,9 @@ public class DataIntelligenceService {
         );
 
         List<HeatmapCellResponse> heatmap = computeHeatmap(filteredClosed, accountZone);
-        AnomalySummaryResponse anomalies = behavioralAnomalyDetector.analyze(filteredClosed, accountZone).summary();
+        AnomalySummaryResponse anomalies = behavioralAnomalyDetector
+            .analyze(allClosed, accountZone, fromUtc, toUtc)
+            .summary();
 
         return new DataIntelligenceOverviewResponse(
             account.getId(),
@@ -183,6 +189,7 @@ public class DataIntelligenceService {
         LocalDate fromDate,
         LocalDate toDate
     ) {
+        validateLocalDateRange(fromDate, toDate);
         TradingAccount account = findOwnedAccount(accountId, userId);
 
         List<FactDailyTradingMetric> rows;
@@ -205,10 +212,8 @@ public class DataIntelligenceService {
             .toList();
     }
 
-    @Transactional
     public DataQualityReportResponse refreshGoldMart(String accountId, String userId) {
-        TradingAccount account = findOwnedAccount(accountId, userId);
-        return goldMartService.rebuildDailyMartAndSnapshot(account.getId());
+        return goldMartService.rebuildDailyMartAndSnapshotForOwner(accountId, userId);
     }
 
     @Transactional(readOnly = true)
@@ -218,6 +223,7 @@ public class DataIntelligenceService {
         Instant fromUtc,
         Instant toUtc
     ) {
+        validateInstantRange(fromUtc, toUtc);
         TradingAccount account = findOwnedAccount(accountId, userId);
         return queryGoldTradeFact(account.getId(), fromUtc, toUtc);
     }
@@ -229,14 +235,14 @@ public class DataIntelligenceService {
         Instant fromUtc,
         Instant toUtc
     ) {
+        validateInstantRange(fromUtc, toUtc);
         TradingAccount account = findOwnedAccount(accountId, userId);
         List<GoldTradeExportRow> rows = queryGoldTradeFact(account.getId(), fromUtc, toUtc);
         return renderCsv(rows).getBytes(StandardCharsets.UTF_8);
     }
 
     public QuantMetricsResponse computeQuantMetrics(List<Trade> closedTrades) {
-        int n = closedTrades.size();
-        if (n == 0) {
+        if (closedTrades == null || closedTrades.isEmpty()) {
             return new QuantMetricsResponse(
                 0, ZERO, ZERO, ZERO, ZERO,
                 null, null, ZERO, null, null,
@@ -244,6 +250,13 @@ public class DataIntelligenceService {
                 0, 0, 0L
             );
         }
+
+        List<Trade> chronological = new ArrayList<>(closedTrades);
+        chronological.sort(
+            Comparator.comparing(Trade::getClosedAtUtc, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(Trade::getId, Comparator.nullsLast(Comparator.naturalOrder()))
+        );
+        int n = chronological.size();
 
         int winning = 0;
         int losing = 0;
@@ -266,7 +279,7 @@ public class DataIntelligenceService {
 
         List<BigDecimal> pnls = new ArrayList<>(n);
 
-        for (Trade t : closedTrades) {
+        for (Trade t : chronological) {
             BigDecimal pnl = safeDecimal(t.getRealizedNetPnl());
             pnls.add(pnl);
             netPnl = netPnl.add(pnl);
@@ -328,6 +341,7 @@ public class DataIntelligenceService {
             ? scaledGrossProfit.divide(scaledGrossLossAbs, 4, RoundingMode.HALF_UP)
             : null;
 
+        BigDecimal rawPayoffRatio = null;
         BigDecimal payoffRatio = null;
         if (losing > 0 && scaledGrossLossAbs.compareTo(BigDecimal.ZERO) > 0) {
             BigDecimal avgWin = winning == 0
@@ -335,6 +349,7 @@ public class DataIntelligenceService {
                 : grossProfit.divide(BigDecimal.valueOf(winning), 8, RoundingMode.HALF_UP);
             BigDecimal avgLossAbs = grossLossAbs.divide(BigDecimal.valueOf(losing), 8, RoundingMode.HALF_UP);
             if (avgLossAbs.compareTo(BigDecimal.ZERO) > 0) {
+                rawPayoffRatio = avgWin.divide(avgLossAbs, 8, RoundingMode.HALF_UP);
                 payoffRatio = avgWin.divide(avgLossAbs, 4, RoundingMode.HALF_UP);
             }
         }
@@ -343,11 +358,13 @@ public class DataIntelligenceService {
 
         BigDecimal kellyFractionPct = null;
         BigDecimal halfKellyFractionPct = null;
-        if (payoffRatio != null && payoffRatio.compareTo(BigDecimal.ZERO) > 0) {
-            BigDecimal winProb = BigDecimal.valueOf(winning).divide(countBd, 8, RoundingMode.HALF_UP);
-            BigDecimal lossProb = BigDecimal.ONE.subtract(winProb);
+        int decisive = winning + losing;
+        if (decisive > 0 && rawPayoffRatio != null && rawPayoffRatio.compareTo(BigDecimal.ZERO) > 0) {
+            BigDecimal decisiveBd = BigDecimal.valueOf(decisive);
+            BigDecimal winProb = BigDecimal.valueOf(winning).divide(decisiveBd, 8, RoundingMode.HALF_UP);
+            BigDecimal lossProb = BigDecimal.valueOf(losing).divide(decisiveBd, 8, RoundingMode.HALF_UP);
             BigDecimal rawKellyPct = winProb
-                .subtract(lossProb.divide(payoffRatio, 8, RoundingMode.HALF_UP))
+                .subtract(lossProb.divide(rawPayoffRatio, 8, RoundingMode.HALF_UP))
                 .multiply(HUNDRED);
             BigDecimal clampedKelly = clamp(rawKellyPct, NEG_HUNDRED, HUNDRED)
                 .setScale(4, RoundingMode.HALF_UP);
@@ -633,11 +650,11 @@ public class DataIntelligenceService {
 
         if (fromUtc != null) {
             sql.append(" AND COALESCE(closed_at_utc, opened_at_utc) >= ?");
-            params.add(Timestamp.from(fromUtc));
+            params.add(LocalDateTime.ofInstant(fromUtc, ZoneOffset.UTC));
         }
         if (toUtc != null) {
             sql.append(" AND COALESCE(closed_at_utc, opened_at_utc) <= ?");
-            params.add(Timestamp.from(toUtc));
+            params.add(LocalDateTime.ofInstant(toUtc, ZoneOffset.UTC));
         }
 
         sql.append(" ORDER BY COALESCE(closed_at_utc, opened_at_utc) ASC, trade_id ASC");
@@ -683,7 +700,7 @@ public class DataIntelligenceService {
         );
     }
 
-    private String renderCsv(List<GoldTradeExportRow> rows) {
+    String renderCsv(List<GoldTradeExportRow> rows) {
         StringBuilder sb = new StringBuilder();
         sb.append(CSV_HEADER).append('\n');
         for (GoldTradeExportRow row : rows) {
@@ -691,8 +708,8 @@ public class DataIntelligenceService {
                 .append(escapeCsvCell(row.tradingAccountId())).append(',')
                 .append(escapeCsvCell(sanitizeCsvCell(row.accountName()))).append(',')
                 .append(escapeCsvCell(row.currency())).append(',')
-                .append(escapeCsvCell(row.timezone())).append(',')
-                .append(escapeCsvCell(row.symbol())).append(',')
+                .append(escapeCsvCell(sanitizeCsvCell(row.timezone()))).append(',')
+                .append(escapeCsvCell(sanitizeCsvCell(row.symbol()))).append(',')
                 .append(escapeCsvCell(row.direction())).append(',')
                 .append(escapeCsvCell(row.status())).append(',')
                 .append(formatInstant(row.openedAtUtc())).append(',')
@@ -771,9 +788,33 @@ public class DataIntelligenceService {
         return value;
     }
 
+    private static void validateInstantRange(Instant fromUtc, Instant toUtc) {
+        if (fromUtc != null && toUtc != null && fromUtc.isAfter(toUtc)) {
+            throw BusinessException.badRequest("INVALID_DATE_RANGE", "from must be less than or equal to to");
+        }
+    }
+
+    private static void validateLocalDateRange(LocalDate fromDate, LocalDate toDate) {
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            throw BusinessException.badRequest("INVALID_DATE_RANGE", "from must be less than or equal to to");
+        }
+    }
+
+    private ZoneId resolveZone(String timezone) {
+        if (timezone == null || timezone.isBlank()) {
+            return ZoneOffset.UTC;
+        }
+        try {
+            return ZoneId.of(timezone.trim());
+        } catch (DateTimeException ex) {
+            log.warn("Invalid account timezone '{}'; falling back to UTC", timezone);
+            return ZoneOffset.UTC;
+        }
+    }
+
     private static Instant getNullableInstant(ResultSet rs, String column) throws SQLException {
-        Timestamp ts = rs.getTimestamp(column);
-        return ts != null ? ts.toInstant() : null;
+        LocalDateTime ldt = rs.getObject(column, LocalDateTime.class);
+        return ldt != null ? ldt.toInstant(ZoneOffset.UTC) : null;
     }
 
     private static Integer getNullableInt(ResultSet rs, String column) throws SQLException {

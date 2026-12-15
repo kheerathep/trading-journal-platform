@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -13,6 +13,7 @@ import {
 import { usePreferences } from '../context/PreferencesContext';
 import {
   formatDecimalString,
+  formatHoldingDuration,
   formatMoney,
   formatPercent,
   getDecimalSign,
@@ -42,6 +43,7 @@ interface AttributionChartDatum {
   tradeCount: number;
   winningTrades: number;
   losingTrades: number;
+  breakevenTrades: number;
 }
 
 interface AttributionTooltipProps {
@@ -61,25 +63,36 @@ function truncateAxisLabel(label: string, maxLength = 22): string {
   return `${label.slice(0, maxLength - 1)}…`;
 }
 
-function formatHoldingDuration(seconds: string | number): string {
-  const numeric = typeof seconds === 'number' ? seconds : Number(seconds);
-  if (!Number.isFinite(numeric) || numeric <= 0) return '—';
-  const totalSec = Math.round(numeric);
-  if (totalSec < 60) {
-    return `${totalSec}s`;
-  }
-  const totalMin = Math.floor(totalSec / 60);
-  if (totalMin < 60) {
-    return `${totalMin}m`;
-  }
-  const totalHours = Math.floor(totalMin / 60);
-  const remMin = totalMin % 60;
-  if (totalHours < 24) {
-    return remMin > 0 ? `${totalHours}h ${remMin}m` : `${totalHours}h`;
-  }
-  const days = Math.floor(totalHours / 24);
-  const remHours = totalHours % 24;
-  return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
+function useIsCompactViewport(): boolean {
+  const [isCompact, setIsCompact] = useState<boolean>(() => {
+    if (
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    ) {
+      return false;
+    }
+    return window.matchMedia('(max-width: 639px)').matches;
+  });
+
+  useEffect(() => {
+    if (
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    ) {
+      return;
+    }
+    const mediaQuery = window.matchMedia('(max-width: 639px)');
+    const handleChange = (event: MediaQueryListEvent) => {
+      setIsCompact(event.matches);
+    };
+    setIsCompact(mediaQuery.matches);
+    mediaQuery.addEventListener('change', handleChange);
+    return () => {
+      mediaQuery.removeEventListener('change', handleChange);
+    };
+  }, []);
+
+  return isCompact;
 }
 
 function formatAxisValue(val: number): string {
@@ -97,6 +110,18 @@ function AttributionTooltip({ active, payload }: AttributionTooltipProps) {
   const datum = payload[0]?.payload;
   if (!datum) return null;
 
+  const recordBreakdown =
+    datum.breakevenTrades > 0
+      ? t('intelligence.recordWinLossBe', {
+          win: datum.winningTrades,
+          loss: datum.losingTrades,
+          be: datum.breakevenTrades,
+        })
+      : t('intelligence.recordWinLoss', {
+          win: datum.winningTrades,
+          loss: datum.losingTrades,
+        });
+
   return (
     <div className="rounded-[8px] border border-hairline-strong bg-hull/96 px-3.5 py-2.5 text-xs shadow-lg">
       <p className="font-semibold text-cream">{datum.label}</p>
@@ -113,9 +138,7 @@ function AttributionTooltip({ active, payload }: AttributionTooltipProps) {
           <span className="text-mist">{t('intelligence.colTrades')}</span>
           <span className="num text-cream">
             {datum.tradeCount}{' '}
-            <span className="text-slate-muted">
-              ({datum.winningTrades}W / {datum.losingTrades}L)
-            </span>
+            <span className="text-slate-muted">({recordBreakdown})</span>
           </span>
         </div>
         <div className="flex items-center justify-between gap-5">
@@ -149,6 +172,9 @@ export function DimensionAttributionChart({
   formatSliceKey,
 }: DimensionAttributionChartProps) {
   const { t } = usePreferences();
+  const isCompact = useIsCompactViewport();
+  const yAxisWidth = isCompact ? 104 : 148;
+  const maxAxisLabelChars = isCompact ? 14 : 22;
 
   const { chartData, shortLabelByKey, xDomain } = useMemo(() => {
     const topSlices = slices.slice(0, MAX_CHART_SLICES);
@@ -158,7 +184,7 @@ export function DimensionAttributionChart({
 
     const adapted: AttributionChartDatum[] = topSlices.map((slice) => {
       const label = formatSliceKey ? formatSliceKey(slice.key) : slice.key;
-      const shortLabel = truncateAxisLabel(label);
+      const shortLabel = truncateAxisLabel(label, maxAxisLabelChars);
       const netPnlNumber = parseFiniteNumber(slice.netPnl);
 
       labelMap.set(slice.key, shortLabel);
@@ -185,6 +211,7 @@ export function DimensionAttributionChart({
         tradeCount: slice.tradeCount,
         winningTrades: slice.winningTrades,
         losingTrades: slice.losingTrades,
+        breakevenTrades: slice.breakevenTrades,
       };
     });
 
@@ -201,14 +228,16 @@ export function DimensionAttributionChart({
     }
 
     return { chartData: adapted, shortLabelByKey: labelMap, xDomain: domain };
-  }, [slices, currency, formatSliceKey]);
+  }, [slices, currency, formatSliceKey, maxAxisLabelChars]);
 
   if (slices.length === 0) {
     return (
-      <div className="flex min-h-[200px] items-center justify-center rounded-[8px] border border-dashed border-hairline bg-abyss/40 px-4 py-8 text-center">
-        <p className="max-w-md text-sm text-mist">
-          {t('intelligence.noSliceData')}
-        </p>
+      <div className="p-4 sm:p-6">
+        <div className="flex min-h-[200px] items-center justify-center rounded-[8px] border border-dashed border-hairline bg-abyss/40 px-4 py-8 text-center">
+          <p className="max-w-md text-sm text-mist">
+            {t('intelligence.noSliceData')}
+          </p>
+        </div>
       </div>
     );
   }
@@ -216,14 +245,22 @@ export function DimensionAttributionChart({
   const chartHeight = Math.max(220, Math.min(380, chartData.length * 42 + 40));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 p-4 sm:p-6">
       {/* Top half: diverging horizontal net PnL bar chart (top 10 slices) */}
-      <div className="w-full" style={{ height: chartHeight }}>
+      <div
+        aria-hidden="true"
+        className="w-full"
+        style={{ height: chartHeight }}
+      >
         <ResponsiveContainer width="100%" height="100%">
           <BarChart
             data={chartData}
             layout="vertical"
-            margin={{ top: 8, right: 20, left: 8, bottom: 8 }}
+            margin={
+              isCompact
+                ? { top: 8, right: 12, left: 4, bottom: 8 }
+                : { top: 8, right: 20, left: 8, bottom: 8 }
+            }
           >
             <CartesianGrid
               stroke="var(--color-hairline)"
@@ -247,8 +284,8 @@ export function DimensionAttributionChart({
             <YAxis
               type="category"
               dataKey="rawKey"
-              width={148}
-              tick={{ fill: 'var(--color-slate-muted)', fontSize: 12 }}
+              width={yAxisWidth}
+              tick={{ fill: 'var(--color-slate-muted)', fontSize: isCompact ? 11 : 12 }}
               tickLine={false}
               axisLine={{ stroke: 'var(--color-hairline)' }}
               tickFormatter={(value: string) =>
@@ -321,6 +358,17 @@ export function DimensionAttributionChart({
               const displayLabel = formatSliceKey
                 ? formatSliceKey(slice.key)
                 : slice.key;
+              const recordTitle =
+                slice.breakevenTrades > 0
+                  ? t('intelligence.recordWinLossBe', {
+                      win: slice.winningTrades,
+                      loss: slice.losingTrades,
+                      be: slice.breakevenTrades,
+                    })
+                  : t('intelligence.recordWinLoss', {
+                      win: slice.winningTrades,
+                      loss: slice.losingTrades,
+                    });
               return (
                 <tr
                   key={slice.key}
@@ -331,11 +379,7 @@ export function DimensionAttributionChart({
                   </td>
                   <td
                     className="num px-3 py-2.5 text-right text-cream"
-                    title={`${slice.winningTrades}W / ${slice.losingTrades}L${
-                      slice.breakevenTrades > 0
-                        ? ` / ${slice.breakevenTrades}BE`
-                        : ''
-                    }`}
+                    title={recordTitle}
                   >
                     {slice.tradeCount}
                   </td>

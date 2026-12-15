@@ -97,7 +97,7 @@ python3 fixtures/mt5/seed_intelligence_demo.py --api-base http://localhost:8080
 
 ### Step 3 — Run Python + DuckDB + 1,000-Path Monte Carlo CLI
 
-Runs schema & data-quality validation, DuckDB SQL attribution, behavioral anomaly impact (`LAG()` revenge trading + Z-score lot spikes), quantitative risk ratios, and 1,000-path bootstrap Monte Carlo drawdown simulation:
+Runs schema & data-quality validation, DuckDB SQL attribution, behavioral anomaly impact (HEDGING-safe latest-prior-closed revenge trading, per-symbol Z-score lot spikes with `n >= 6` global fallback, and local-timezone overtrading days), quantitative risk ratios, and 1,000-path bootstrap Monte Carlo drawdown simulation:
 
 ```bash
 python3 data-intelligence/scripts/run_intelligence_analysis.py --input data-intelligence/sample_data/sample_gold_trades.csv --out-dir data-intelligence/output
@@ -130,8 +130,8 @@ mysql -u <db_user> -p <db_name> < data-intelligence/sql/medallion_analytics_quer
 | **Q1** | Medallion Layer Reconciliation Audit | Multi-CTE Bronze vs Silver vs Gold audit, `LEFT JOIN` unallocated deal lineage check |
 | **Q2** | Trading Session x Symbol Attribution Matrix | `vw_gold_trade_fact` aggregation, Profit Factor, Expectancy, Cost Drag %, `NULLIF` safety |
 | **Q3** | Cumulative Equity & Peak-to-Trough Drawdown | `ROW_NUMBER()`, running `SUM() OVER`, running `MAX() OVER` high-water mark, drawdown % |
-| **Q4** | Revenge Trading Behavioral Detection | `LAG(closed_at_utc)` & `LAG(realized_net_pnl)`, `<= 15m` (`0..900s`) post-loss tilt cohorting |
-| **Q5** | Statistical Lot-Size Anomaly Detection | Partitioned `AVG() OVER` & `STDDEV_SAMP() OVER` per-symbol Z-score (`z_score >= 2.0`) |
+| **Q4** | Revenge Trading Behavioral Detection | HEDGING-safe latest-prior-closed lookup (`p.closed_at_utc <= c.opened_at_utc`), microsecond-exact `<= 15m` (`0..900,000,000` us) post-loss tilt cohorting |
+| **Q5** | Statistical Lot-Size Anomaly Detection | Partitioned `AVG() OVER` & `STDDEV_SAMP() OVER` per-symbol Z-score (`n >= 6` with account-wide fallback, `ROUND(z_score, 4) >= 2.0`) |
 | **Q6** | Rolling 7-Trading-Day Expectancy & Win Rate | Named `WINDOW` with `ROWS BETWEEN 6 PRECEDING AND CURRENT ROW` on `fact_daily_trading_metrics` |
 | **Q7** | Strategy x Emotion Behavioral Cohort Matrix | Tag normalization (`COALESCE(NULLIF(TRIM(...), ''), 'UNTAGGED')`), Avg R-Multiple & rating |
 
@@ -145,7 +145,7 @@ The Gold export endpoint `GET /api/v1/intelligence/accounts/{accountId}/export?f
 > 1. **UTC Timestamps & Fixed-UTC Sessions (No DST Shift):** Every timestamp (`opened_at_utc`, `closed_at_utc`) is strictly UTC (`DATETIME(3)` in MySQL, ISO-8601 UTC in CSV/JSON). `trading_session`, `open_hour_utc`, and `open_day_of_week` are derived from `COALESCE(opened_at_utc, closed_at_utc)` using **fixed UTC hour boundaries that do NOT shift for Daylight Saving Time (DST)** — ensuring deterministic cross-season comparisons (`ค่าเวลาเป็น UTC คงที่ ไม่ปรับตาม Daylight Saving Time`).
 > 2. **Filter `status = 'CLOSED'` for Performance Analysis:** Both `vw_gold_trade_fact` and `/export` emit all trade statuses (`OPEN`, `PARTIALLY_CLOSED`, `CLOSED`, `INCOMPLETE`) so data-quality pipelines can audit open, partially closed, or incomplete positions. Always filter `status = 'CLOSED'` before computing win rate, expectancy, drawdown, behavioral cohorts, or Monte Carlo return distributions (`ควรกรองเฉพาะ status = 'CLOSED' ก่อนคำนวณผลตอบแทนและ Drawdown`).
 > 3. **SQL View vs Export Column Count:** The MySQL view `vw_gold_trade_fact` includes one additional internal column — `user_id` (`CHAR(36)`) — for server-side ownership/IDOR scoping. It is intentionally omitted from the 33-column CSV/JSON export payload.
-> 4. **Decimal Precision & CSV Safety:** All money and volume figures use exact `DECIMAL` / `BigDecimal` plain strings (never binary floats). User-editable text columns (`account_name`, `strategy_tag`, `emotion_tag`, `mistake_tags`) are sanitized against spreadsheet formula injection (CWE-1236) in CSV exports.
+> 4. **Decimal Precision & CSV Safety:** All money and volume figures use exact `DECIMAL` / `BigDecimal` plain strings (never binary floats). User-editable and externally supplied text columns (`account_name`, `timezone`, `symbol`, `strategy_tag`, `emotion_tag`, `mistake_tags`) are sanitized against spreadsheet formula injection (CWE-1236) in CSV exports.
 
 | # | Column Name | SQL Type (`vw_gold_trade_fact`) | Export Format (CSV / JSON) | Nullable | Definition & Domain Rules |
 | :-: | :--- | :--- | :--- | :-: | :--- |

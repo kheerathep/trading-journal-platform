@@ -232,34 +232,62 @@ ORDER BY trade_seq ASC;
 
 
 -- ============================================================================
--- Q4: Revenge Trading Behavioral Detection in Pure SQL (`LAG()` Window Function)
+-- Q4: Revenge Trading Behavioral Detection in Pure SQL (HEDGING-Safe)
 --
 -- Purpose:
---   Detects tilt / revenge entries in pure SQL using `LAG(closed_at_utc)` and
---   `LAG(realized_net_pnl)` ordered chronologically by entry time. Any closed
---   trade opened within `0..900` seconds (`<= 15 minutes`) after a preceding
---   losing trade closed is flagged as `REVENGE_TRADE` and benchmarked against
+--   Detects tilt / revenge entries in pure MySQL 8 SQL by matching each closed
+--   trade to the most recent prior closed trade (`p.closed_at_utc <= c.opened_at_utc`
+--   and `p.trade_id <> c.trade_id`), handling overlapping HEDGING positions identically
+--   to `BehavioralAnomalyDetector.java`. Any closed trade with a known `opened_at_utc`
+--   entered within `0..900,000,000` microseconds (`<= 15 minutes`, DATETIME(3)-exact)
+--   after a losing trade closed is flagged as `REVENGE_TRADE` and benchmarked against
 --   the `DISCIPLINED` cohort by Win Rate, Expectancy, Profit Factor, and Avg R.
 -- ============================================================================
-WITH sequenced_trades AS (
+WITH closed_trades AS (
     SELECT
         trade_id,
         opened_at_utc,
         closed_at_utc,
         outcome,
         realized_net_pnl,
-        r_multiple,
-        LAG(closed_at_utc) OVER (
-            ORDER BY opened_at_utc ASC, closed_at_utc ASC, trade_id ASC
-        )                                                               AS prev_closed_at_utc,
-        LAG(realized_net_pnl) OVER (
-            ORDER BY opened_at_utc ASC, closed_at_utc ASC, trade_id ASC
-        )                                                               AS prev_realized_net_pnl
+        r_multiple
     FROM vw_gold_trade_fact
     WHERE trading_account_id = @account_id
       AND status = 'CLOSED'
-      AND opened_at_utc IS NOT NULL
-      AND closed_at_utc IS NOT NULL
+),
+matched_prev AS (
+    SELECT
+        c.trade_id,
+        c.opened_at_utc,
+        c.closed_at_utc,
+        c.outcome,
+        c.realized_net_pnl,
+        c.r_multiple,
+        (
+            SELECT p.trade_id
+            FROM closed_trades p
+            WHERE c.opened_at_utc IS NOT NULL
+              AND p.closed_at_utc IS NOT NULL
+              AND p.closed_at_utc <= c.opened_at_utc
+              AND p.trade_id <> c.trade_id
+            ORDER BY p.closed_at_utc DESC, p.opened_at_utc DESC, p.trade_id DESC
+            LIMIT 1
+        )                                                               AS prev_trade_id
+    FROM closed_trades c
+),
+sequenced_trades AS (
+    SELECT
+        m.trade_id,
+        m.opened_at_utc,
+        m.closed_at_utc,
+        m.outcome,
+        m.realized_net_pnl,
+        m.r_multiple,
+        p.closed_at_utc                                                 AS prev_closed_at_utc,
+        p.realized_net_pnl                                              AS prev_realized_net_pnl
+    FROM matched_prev m
+    LEFT JOIN closed_trades p
+        ON p.trade_id = m.prev_trade_id
 ),
 classified_trades AS (
     SELECT
@@ -267,11 +295,12 @@ classified_trades AS (
         outcome,
         realized_net_pnl,
         r_multiple,
-        TIMESTAMPDIFF(SECOND, prev_closed_at_utc, opened_at_utc)        AS sec_since_prev_close,
+        TIMESTAMPDIFF(MICROSECOND, prev_closed_at_utc, opened_at_utc)   AS usec_since_prev_close,
         CASE
-            WHEN prev_realized_net_pnl < 0
+            WHEN opened_at_utc IS NOT NULL
+             AND prev_realized_net_pnl < 0
              AND prev_closed_at_utc IS NOT NULL
-             AND TIMESTAMPDIFF(SECOND, prev_closed_at_utc, opened_at_utc) BETWEEN 0 AND 900
+             AND TIMESTAMPDIFF(MICROSECOND, prev_closed_at_utc, opened_at_utc) BETWEEN 0 AND 900000000
                 THEN 'REVENGE_TRADE'
             ELSE 'DISCIPLINED'
         END                                                             AS behavior_cohort
@@ -292,7 +321,7 @@ cohort_summary AS (
             4
         )                                                                                          AS profit_factor,
         ROUND(AVG(r_multiple), 4)                                                                  AS avg_r_multiple,
-        ROUND(AVG(CASE WHEN sec_since_prev_close >= 0 THEN sec_since_prev_close / 60.0 ELSE NULL END), 2) AS avg_minutes_since_prev_close
+        ROUND(AVG(CASE WHEN usec_since_prev_close >= 0 THEN usec_since_prev_close / 60000000.0 ELSE NULL END), 2) AS avg_minutes_since_prev_close
     FROM classified_trades
     GROUP BY behavior_cohort
 )
@@ -318,11 +347,13 @@ ORDER BY FIELD(behavior_cohort, 'REVENGE_TRADE', 'DISCIPLINED');
 -- Purpose:
 --   Identifies oversized position-sizing anomalies (martingale / emotional size
 --   spikes) by computing each trade's per-symbol Z-score:
---       z_score = (opened_volume - avg_vol) / std_vol
---   Requires >= 5 closed trades per symbol (matching `BehavioralAnomalyDetector`)
---   and non-zero sample standard deviation, returning anomalies with `z_score >= 2.0`.
+--       z_score = (opened_volume - baseline_avg_vol) / baseline_std_vol
+--   Requires >= 6 closed trades per symbol (Shiffler's bound: max Z = (n-1)/sqrt(n),
+--   so n >= 6 is the minimum sample where Z >= 2.0 is attainable), with fallback
+--   to the account-wide baseline when `symbol_trade_count < 6 AND account_trade_count >= 6`
+--   (matching `BehavioralAnomalyDetector.java`), filtering `ROUND(z_score, 4) >= 2.0`.
 -- ============================================================================
-WITH symbol_lot_baseline AS (
+WITH lot_baselines AS (
     SELECT
         trade_id,
         opened_at_utc,
@@ -335,8 +366,11 @@ WITH symbol_lot_baseline AS (
         strategy_tag,
         emotion_tag,
         COUNT(*) OVER (PARTITION BY symbol)                   AS symbol_trade_count,
-        AVG(opened_volume) OVER (PARTITION BY symbol)         AS avg_vol,
-        STDDEV_SAMP(opened_volume) OVER (PARTITION BY symbol) AS std_vol
+        AVG(opened_volume) OVER (PARTITION BY symbol)         AS symbol_avg_vol,
+        STDDEV_SAMP(opened_volume) OVER (PARTITION BY symbol) AS symbol_std_vol,
+        COUNT(*) OVER ()                                      AS account_trade_count,
+        AVG(opened_volume) OVER ()                            AS account_avg_vol,
+        STDDEV_SAMP(opened_volume) OVER ()                    AS account_std_vol
     FROM vw_gold_trade_fact
     WHERE trading_account_id = @account_id
       AND status = 'CLOSED'
@@ -352,17 +386,33 @@ scored_trades AS (
         trading_session,
         opened_volume,
         symbol_trade_count,
-        avg_vol,
-        std_vol,
+        account_trade_count,
         CASE
-            WHEN symbol_trade_count >= 5 AND std_vol IS NOT NULL AND std_vol > 0
-                THEN (opened_volume - avg_vol) / std_vol
+            WHEN symbol_trade_count >= 6 THEN 'SYMBOL'
+            WHEN account_trade_count >= 6 THEN 'ACCOUNT_GLOBAL'
+            ELSE 'INSUFFICIENT_SAMPLE'
+        END                                                   AS baseline_scope,
+        CASE
+            WHEN symbol_trade_count >= 6 THEN symbol_avg_vol
+            WHEN account_trade_count >= 6 THEN account_avg_vol
+            ELSE NULL
+        END                                                   AS baseline_avg_vol,
+        CASE
+            WHEN symbol_trade_count >= 6 THEN symbol_std_vol
+            WHEN account_trade_count >= 6 THEN account_std_vol
+            ELSE NULL
+        END                                                   AS baseline_std_vol,
+        CASE
+            WHEN symbol_trade_count >= 6 AND symbol_std_vol IS NOT NULL AND symbol_std_vol > 0
+                THEN (opened_volume - symbol_avg_vol) / symbol_std_vol
+            WHEN symbol_trade_count < 6 AND account_trade_count >= 6 AND account_std_vol IS NOT NULL AND account_std_vol > 0
+                THEN (opened_volume - account_avg_vol) / account_std_vol
             ELSE NULL
         END                                                   AS z_score,
         realized_net_pnl,
         COALESCE(NULLIF(TRIM(strategy_tag), ''), 'UNTAGGED')  AS strategy_tag,
         COALESCE(NULLIF(TRIM(emotion_tag), ''), 'UNTAGGED')   AS emotion_tag
-    FROM symbol_lot_baseline
+    FROM lot_baselines
 )
 SELECT
     trade_id,
@@ -373,15 +423,18 @@ SELECT
     trading_session,
     ROUND(opened_volume, 4)                                   AS opened_volume,
     symbol_trade_count,
-    ROUND(avg_vol, 4)                                         AS symbol_avg_volume,
-    ROUND(std_vol, 4)                                         AS symbol_stddev_volume,
+    account_trade_count,
+    baseline_scope,
+    ROUND(baseline_avg_vol, 4)                                AS baseline_avg_volume,
+    ROUND(baseline_std_vol, 4)                                AS baseline_stddev_volume,
     ROUND(z_score, 4)                                         AS z_score,
     ROUND(realized_net_pnl, 4)                                AS realized_net_pnl,
     strategy_tag,
     emotion_tag
 FROM scored_trades
-WHERE z_score >= 2.0
-ORDER BY z_score DESC, closed_at_utc DESC;
+WHERE z_score IS NOT NULL
+  AND ROUND(z_score, 4) >= 2.0
+ORDER BY ROUND(z_score, 4) DESC, closed_at_utc DESC;
 
 
 -- ============================================================================

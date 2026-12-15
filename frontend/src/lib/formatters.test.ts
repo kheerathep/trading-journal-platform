@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addDecimalStrings,
   formatDecimalString,
+  formatHoldingDuration,
   formatMoney,
   formatPercent,
   formatPriceString,
@@ -12,7 +13,12 @@ import {
   toUtcDayEndIso,
   toUtcDayStartIso,
 } from './formatters';
-import { buildMondayFirstCalendarWeeks } from './calendarGrid';
+import {
+  buildMondayFirstCalendarWeeks,
+  getTodayDateKeyInTimezone,
+  localDateStartToUtcIso,
+  shiftDateKey,
+} from './calendarGrid';
 import {
   isValidPositiveDecimal,
   isValidPositiveInteger,
@@ -128,6 +134,72 @@ describe('formatters (BigInt/string financial precision)', () => {
     expect(percentStringToSegments('100.0000', 28)).toBe(28);
     expect(percentStringToSegments('110.9700', 28)).toBe(28);
     expect(percentStringToSegments('-5.0000', 28)).toBe(0);
+  });
+
+  it('formats holding durations across seconds, minutes, hours, days, and invalid inputs', () => {
+    expect(formatHoldingDuration('0')).toBe('—');
+    expect(formatHoldingDuration(0)).toBe('—');
+    expect(formatHoldingDuration('-15')).toBe('—');
+    expect(formatHoldingDuration('not-a-number')).toBe('—');
+    expect(formatHoldingDuration('45')).toBe('45s');
+    expect(formatHoldingDuration(60)).toBe('1m');
+    expect(formatHoldingDuration('750')).toBe('12m');
+    expect(formatHoldingDuration('3600')).toBe('1h');
+    expect(formatHoldingDuration('5400')).toBe('1h 30m');
+    expect(formatHoldingDuration('86400')).toBe('1d');
+    expect(formatHoldingDuration('90000')).toBe('1d 1h');
+  });
+
+  it('converts account-local civil dates at midnight to exact UTC ISO instants across offsets and DST', () => {
+    // Fixed offsets (UTC, Asia/Bangkok UTC+7, Asia/Kolkata UTC+5:30)
+    expect(localDateStartToUtcIso('2026-01-01', 'UTC')).toBe(
+      '2026-01-01T00:00:00.000Z',
+    );
+    expect(localDateStartToUtcIso('2026-01-01', 'Asia/Bangkok')).toBe(
+      '2025-12-31T17:00:00.000Z',
+    );
+    expect(localDateStartToUtcIso('2026-06-15', 'Asia/Kolkata')).toBe(
+      '2026-06-14T18:30:00.000Z',
+    );
+
+    // Year rollover in Asia/Bangkok (2025-12-31T18:00Z is already 2026-01-01 01:00 ICT)
+    const bangkokNewYear = getTodayDateKeyInTimezone(
+      'Asia/Bangkok',
+      new Date('2025-12-31T18:00:00Z'),
+    );
+    expect(bangkokNewYear).toBe('2026-01-01');
+    expect(
+      localDateStartToUtcIso(`${bangkokNewYear.slice(0, 4)}-01-01`, 'Asia/Bangkok'),
+    ).toBe('2025-12-31T17:00:00.000Z');
+
+    // America/New_York DST transitions (2026-03-08 02:00 EST->EDT, 2026-11-01 02:00 EDT->EST)
+    expect(localDateStartToUtcIso('2026-03-08', 'America/New_York')).toBe(
+      '2026-03-08T05:00:00.000Z',
+    );
+    expect(localDateStartToUtcIso('2026-03-09', 'America/New_York')).toBe(
+      '2026-03-09T04:00:00.000Z',
+    );
+    expect(localDateStartToUtcIso('2026-11-01', 'America/New_York')).toBe(
+      '2026-11-01T04:00:00.000Z',
+    );
+    expect(localDateStartToUtcIso('2026-11-02', 'America/New_York')).toBe(
+      '2026-11-02T05:00:00.000Z',
+    );
+
+    // Midnight DST spring-forward gap (America/Havana 2026-03-08 jumps 00:00 -> 01:00 CDT)
+    expect(localDateStartToUtcIso('2026-03-08', 'America/Havana')).toBe(
+      '2026-03-08T05:00:00.000Z',
+    );
+
+    // Invalid timezone falls back to UTC midnight
+    expect(localDateStartToUtcIso('2026-05-10', 'Invalid/Zone')).toBe(
+      '2026-05-10T00:00:00.000Z',
+    );
+
+    // Civil date shifting across month, leap-year, and year boundaries
+    expect(shiftDateKey('2026-03-01', -1)).toBe('2026-02-28');
+    expect(shiftDateKey('2024-03-01', -1)).toBe('2024-02-29');
+    expect(shiftDateKey('2026-01-15', -30)).toBe('2025-12-16');
   });
 });
 

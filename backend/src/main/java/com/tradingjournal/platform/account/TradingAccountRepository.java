@@ -15,6 +15,10 @@ public interface TradingAccountRepository extends JpaRepository<TradingAccount, 
     @Query("SELECT a FROM TradingAccount a WHERE a.id = :id")
     Optional<TradingAccount> findByIdForUpdate(@Param("id") String id);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT a FROM TradingAccount a WHERE a.id = :id AND a.user.id = :userId")
+    Optional<TradingAccount> findByIdAndUserIdForUpdate(@Param("id") String id, @Param("userId") String userId);
+
     List<TradingAccount> findAllByUserIdOrderByCreatedAtDesc(String userId);
 
     Optional<TradingAccount> findByIdAndUserId(String id, String userId);

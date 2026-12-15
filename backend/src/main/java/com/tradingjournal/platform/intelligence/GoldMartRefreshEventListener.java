@@ -9,6 +9,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Slf4j
 @Component
@@ -23,6 +25,9 @@ public class GoldMartRefreshEventListener {
         try {
             goldMartService.rebuildDailyMartAndSnapshot(event.tradingAccountId());
         } catch (Exception ex) {
+            if (TransactionSynchronizationManager.isActualTransactionActive()) {
+                TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            }
             log.error(
                 "Post-commit gold mart refresh failed after trade normalization for account {} (trades remain committed)",
                 event.tradingAccountId(),
@@ -37,6 +42,9 @@ public class GoldMartRefreshEventListener {
         try {
             goldMartService.rebuildDailyMartAndSnapshot(event.tradingAccountId());
         } catch (Exception ex) {
+            if (TransactionSynchronizationManager.isActualTransactionActive()) {
+                TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            }
             log.error(
                 "Post-commit gold mart refresh failed after journal update for account {} trade {} (journal update remains committed)",
                 event.tradingAccountId(),

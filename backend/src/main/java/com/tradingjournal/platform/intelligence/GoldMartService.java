@@ -53,6 +53,7 @@ public class GoldMartService {
     private static final long ONE_HOUR_SECONDS = 3600L;
     private static final long ONE_DAY_SECONDS = 86400L;
     private static final long SEVEN_DAYS_SECONDS = 604800L;
+    private static final int MAX_SNAPSHOT_RETENTION = 50;
 
     private final TradingAccountRepository tradingAccountRepository;
     private final TradeRepository tradeRepository;
@@ -65,9 +66,20 @@ public class GoldMartService {
 
     @Transactional
     public DataQualityReportResponse rebuildDailyMartAndSnapshot(String tradingAccountId) {
-        TradingAccount account = tradingAccountRepository.findById(tradingAccountId)
+        TradingAccount account = tradingAccountRepository.findByIdForUpdate(tradingAccountId)
             .orElseThrow(() -> BusinessException.notFound("Trading account not found"));
+        return rebuildDailyMartAndSnapshotInternal(account);
+    }
 
+    @Transactional
+    public DataQualityReportResponse rebuildDailyMartAndSnapshotForOwner(String tradingAccountId, String userId) {
+        TradingAccount account = tradingAccountRepository.findByIdAndUserIdForUpdate(tradingAccountId, userId)
+            .orElseThrow(() -> BusinessException.notFound("Trading account not found"));
+        return rebuildDailyMartAndSnapshotInternal(account);
+    }
+
+    private DataQualityReportResponse rebuildDailyMartAndSnapshotInternal(TradingAccount account) {
+        String tradingAccountId = account.getId();
         ZoneId accountZone = resolveZone(account.getTimezone());
         List<Trade> closedTrades = tradeRepository
             .findAllByTradingAccountIdAndStatusOrderByClosedAtUtcAscIdAsc(tradingAccountId, Trade.Status.CLOSED);
@@ -111,27 +123,32 @@ public class GoldMartService {
         }
 
         Instant refreshedAt = Instant.now();
-        List<FactDailyTradingMetric> rowsToSave = new ArrayList<>(tradesByDate.size());
+        List<FactDailyTradingMetric> rowsToSave = new ArrayList<>();
         for (Map.Entry<LocalDate, List<Trade>> entry : tradesByDate.entrySet()) {
             LocalDate date = entry.getKey();
             List<Trade> dayTrades = entry.getValue();
 
-            FactDailyTradingMetric metric = existingByDate.get(date);
-            if (metric == null) {
-                metric = FactDailyTradingMetric.builder()
+            DailyAggregate aggregate = aggregateDay(dayTrades, revengeTradeIds, lotSpikeTradeIds);
+            FactDailyTradingMetric existing = existingByDate.get(date);
+            if (existing == null) {
+                FactDailyTradingMetric created = FactDailyTradingMetric.builder()
                     .tradingAccount(account)
                     .tradeDateLocal(date)
                     .build();
+                applyDailyAggregate(created, aggregate, refreshedAt);
+                rowsToSave.add(created);
+            } else if (hasDailyMetricChanged(existing, aggregate)) {
+                applyDailyAggregate(existing, aggregate, refreshedAt);
+                rowsToSave.add(existing);
             }
-
-            populateDailyMetric(metric, dayTrades, revengeTradeIds, lotSpikeTradeIds, refreshedAt);
-            rowsToSave.add(metric);
         }
 
         if (!rowsToSave.isEmpty()) {
             factDailyTradingMetricRepository.saveAll(rowsToSave);
         }
-        factDailyTradingMetricRepository.flush();
+        if (!staleRows.isEmpty() || !rowsToSave.isEmpty()) {
+            factDailyTradingMetricRepository.flush();
+        }
 
         LiveQualityMetrics metrics = computeLiveQualityMetrics(account);
         Instant evaluatedAt = Instant.now();
@@ -152,6 +169,7 @@ public class GoldMartService {
             .evaluatedAtUtc(evaluatedAt)
             .build();
         dataQualitySnapshotRepository.saveAndFlush(snapshot);
+        pruneOldSnapshots(tradingAccountId, snapshot.getId());
 
         return buildReportResponse(account, metrics);
     }
@@ -162,12 +180,10 @@ public class GoldMartService {
         return buildReportResponse(account, metrics);
     }
 
-    private void populateDailyMetric(
-        FactDailyTradingMetric metric,
+    private DailyAggregate aggregateDay(
         List<Trade> dayTrades,
         Set<String> revengeTradeIds,
-        Set<String> lotSpikeTradeIds,
-        Instant refreshedAt
+        Set<String> lotSpikeTradeIds
     ) {
         int winning = 0;
         int losing = 0;
@@ -243,23 +259,107 @@ public class GoldMartService {
             ? rMultipleSum.divide(BigDecimal.valueOf(rMultipleCount), 4, RoundingMode.HALF_UP)
             : null;
 
-        metric.setClosedTradeCount(dayTrades.size());
-        metric.setWinningTrades(winning);
-        metric.setLosingTrades(losing);
-        metric.setBreakevenTrades(breakeven);
-        metric.setGrossProfit(grossProfit.setScale(4, RoundingMode.HALF_UP));
-        metric.setGrossLossAbs(grossLossAbs.setScale(4, RoundingMode.HALF_UP));
-        metric.setNetPnl(netPnl.setScale(4, RoundingMode.HALF_UP));
-        metric.setCommissionTotal(commissionTotal.setScale(4, RoundingMode.HALF_UP));
-        metric.setSwapTotal(swapTotal.setScale(4, RoundingMode.HALF_UP));
-        metric.setFeeTotal(feeTotal.setScale(4, RoundingMode.HALF_UP));
-        metric.setTotalVolume(totalVolume.setScale(4, RoundingMode.HALF_UP));
-        metric.setAvgHoldingSeconds(avgHoldingSeconds);
-        metric.setAvgRMultiple(avgRMultiple);
-        metric.setTaggedTradeCount(taggedCount);
-        metric.setRevengeTradeCount(revengeCount);
-        metric.setLotSpikeTradeCount(lotSpikeCount);
+        return new DailyAggregate(
+            dayTrades.size(),
+            winning,
+            losing,
+            breakeven,
+            grossProfit.setScale(4, RoundingMode.HALF_UP),
+            grossLossAbs.setScale(4, RoundingMode.HALF_UP),
+            netPnl.setScale(4, RoundingMode.HALF_UP),
+            commissionTotal.setScale(4, RoundingMode.HALF_UP),
+            swapTotal.setScale(4, RoundingMode.HALF_UP),
+            feeTotal.setScale(4, RoundingMode.HALF_UP),
+            totalVolume.setScale(4, RoundingMode.HALF_UP),
+            avgHoldingSeconds,
+            avgRMultiple,
+            taggedCount,
+            revengeCount,
+            lotSpikeCount
+        );
+    }
+
+    private boolean hasDailyMetricChanged(FactDailyTradingMetric existing, DailyAggregate next) {
+        return existing.getClosedTradeCount() != next.closedTradeCount()
+            || existing.getWinningTrades() != next.winningTrades()
+            || existing.getLosingTrades() != next.losingTrades()
+            || existing.getBreakevenTrades() != next.breakevenTrades()
+            || !decimalsEqual(existing.getGrossProfit(), next.grossProfit())
+            || !decimalsEqual(existing.getGrossLossAbs(), next.grossLossAbs())
+            || !decimalsEqual(existing.getNetPnl(), next.netPnl())
+            || !decimalsEqual(existing.getCommissionTotal(), next.commissionTotal())
+            || !decimalsEqual(existing.getSwapTotal(), next.swapTotal())
+            || !decimalsEqual(existing.getFeeTotal(), next.feeTotal())
+            || !decimalsEqual(existing.getTotalVolume(), next.totalVolume())
+            || existing.getAvgHoldingSeconds() != next.avgHoldingSeconds()
+            || !decimalsEqual(existing.getAvgRMultiple(), next.avgRMultiple())
+            || existing.getTaggedTradeCount() != next.taggedTradeCount()
+            || existing.getRevengeTradeCount() != next.revengeTradeCount()
+            || existing.getLotSpikeTradeCount() != next.lotSpikeTradeCount();
+    }
+
+    private void applyDailyAggregate(FactDailyTradingMetric metric, DailyAggregate aggregate, Instant refreshedAt) {
+        metric.setClosedTradeCount(aggregate.closedTradeCount());
+        metric.setWinningTrades(aggregate.winningTrades());
+        metric.setLosingTrades(aggregate.losingTrades());
+        metric.setBreakevenTrades(aggregate.breakevenTrades());
+        metric.setGrossProfit(aggregate.grossProfit());
+        metric.setGrossLossAbs(aggregate.grossLossAbs());
+        metric.setNetPnl(aggregate.netPnl());
+        metric.setCommissionTotal(aggregate.commissionTotal());
+        metric.setSwapTotal(aggregate.swapTotal());
+        metric.setFeeTotal(aggregate.feeTotal());
+        metric.setTotalVolume(aggregate.totalVolume());
+        metric.setAvgHoldingSeconds(aggregate.avgHoldingSeconds());
+        metric.setAvgRMultiple(aggregate.avgRMultiple());
+        metric.setTaggedTradeCount(aggregate.taggedTradeCount());
+        metric.setRevengeTradeCount(aggregate.revengeTradeCount());
+        metric.setLotSpikeTradeCount(aggregate.lotSpikeTradeCount());
         metric.setRefreshedAtUtc(refreshedAt);
+    }
+
+    private void pruneOldSnapshots(String tradingAccountId, String newestSnapshotId) {
+        List<String> staleIds = jdbcTemplate.queryForList(
+            """
+                SELECT id
+                FROM (
+                    SELECT id,
+                           ROW_NUMBER() OVER (
+                               ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END,
+                                        evaluated_at_utc DESC,
+                                        id DESC
+                           ) AS rn
+                    FROM data_quality_snapshots
+                    WHERE trading_account_id = ?
+                ) ranked
+                WHERE rn > ?
+                """,
+            String.class,
+            newestSnapshotId,
+            tradingAccountId,
+            MAX_SNAPSHOT_RETENTION
+        );
+        if (!staleIds.isEmpty()) {
+            jdbcTemplate.batchUpdate(
+                "DELETE FROM data_quality_snapshots WHERE trading_account_id = ? AND id = ?",
+                staleIds,
+                500,
+                (ps, id) -> {
+                    ps.setString(1, tradingAccountId);
+                    ps.setString(2, id);
+                }
+            );
+        }
+    }
+
+    private static boolean decimalsEqual(BigDecimal a, BigDecimal b) {
+        if (a == null && b == null) {
+            return true;
+        }
+        if (a == null || b == null) {
+            return false;
+        }
+        return a.compareTo(b) == 0;
     }
 
     private LiveQualityMetrics computeLiveQualityMetrics(TradingAccount account) {
@@ -556,6 +656,26 @@ public class GoldMartService {
             log.warn("Invalid account timezone '{}'; falling back to UTC", timezone);
             return ZoneOffset.UTC;
         }
+    }
+
+    private record DailyAggregate(
+        int closedTradeCount,
+        int winningTrades,
+        int losingTrades,
+        int breakevenTrades,
+        BigDecimal grossProfit,
+        BigDecimal grossLossAbs,
+        BigDecimal netPnl,
+        BigDecimal commissionTotal,
+        BigDecimal swapTotal,
+        BigDecimal feeTotal,
+        BigDecimal totalVolume,
+        long avgHoldingSeconds,
+        BigDecimal avgRMultiple,
+        int taggedTradeCount,
+        int revengeTradeCount,
+        int lotSpikeTradeCount
+    ) {
     }
 
     private record LiveQualityMetrics(

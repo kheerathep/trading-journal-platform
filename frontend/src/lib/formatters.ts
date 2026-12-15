@@ -307,3 +307,26 @@ export function pnlColorClass(raw: string | null | undefined): string {
   if (sign === 'negative') return 'text-loss';
   return 'text-mist';
 }
+
+export function formatHoldingDuration(seconds: string | number): string {
+  const numeric = typeof seconds === 'number' ? seconds : Number(seconds);
+  if (!Number.isFinite(numeric) || numeric <= 0) {
+    return '—';
+  }
+  const total = Math.round(numeric);
+  if (total < 60) {
+    return `${total}s`;
+  }
+  const totalMinutes = Math.floor(total / 60);
+  if (totalMinutes < 60) {
+    return `${totalMinutes}m`;
+  }
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  if (hours < 24) {
+    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  }
+  const days = Math.floor(hours / 24);
+  const remHours = hours % 24;
+  return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
+}

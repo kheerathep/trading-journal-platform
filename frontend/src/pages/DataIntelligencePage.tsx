@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -21,7 +28,13 @@ import { usePreferences } from '../context/PreferencesContext';
 import { useToast } from '../context/ToastContext';
 import { apiClient } from '../lib/apiClient';
 import {
+  getTodayDateKeyInTimezone,
+  localDateStartToUtcIso,
+  shiftDateKey,
+} from '../lib/calendarGrid';
+import {
   formatDecimalString,
+  formatHoldingDuration,
   formatMoney,
   formatPercent,
   formatUtcTimestamp,
@@ -65,42 +78,20 @@ const HOLDING_LABEL_KEYS: Record<string, TranslationKey> = {
   UNKNOWN: 'intelligence.holding.UNKNOWN',
 };
 
-function computeFromIso(range: DateRangePreset): string | undefined {
+function computeFromIso(
+  range: DateRangePreset,
+  timeZone: string,
+): string | undefined {
   if (range === 'all') {
     return undefined;
   }
-  const now = new Date();
+  const todayKey = getTodayDateKeyInTimezone(timeZone);
   if (range === 'ytd') {
-    return new Date(Date.UTC(now.getUTCFullYear(), 0, 1, 0, 0, 0, 0)).toISOString();
+    const year = todayKey.slice(0, 4);
+    return localDateStartToUtcIso(`${year}-01-01`, timeZone);
   }
   const days = range === '30d' ? 30 : 90;
-  const start = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - days, 0, 0, 0, 0),
-  );
-  return start.toISOString();
-}
-
-function formatHoldingDuration(seconds: string | number): string {
-  const numeric = typeof seconds === 'number' ? seconds : Number(seconds);
-  if (!Number.isFinite(numeric) || numeric <= 0) {
-    return '—';
-  }
-  const total = Math.round(numeric);
-  if (total < 60) {
-    return `${total}s`;
-  }
-  const totalMinutes = Math.floor(total / 60);
-  if (totalMinutes < 60) {
-    return `${totalMinutes}m`;
-  }
-  const hours = Math.floor(totalMinutes / 60);
-  const mins = totalMinutes % 60;
-  if (hours < 24) {
-    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
-  }
-  const days = Math.floor(hours / 24);
-  const remHours = hours % 24;
-  return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
+  return localDateStartToUtcIso(shiftDateKey(todayKey, -days), timeZone);
 }
 
 function scoreTextClass(scoreRaw: string): string {
@@ -221,38 +212,50 @@ export function DataIntelligencePage() {
   const [activeTab, setActiveTab] = useState<DimensionTabKey>('session');
   const [snapshotsOpen, setSnapshotsOpen] = useState(false);
   const [exportingFormat, setExportingFormat] = useState<ExportFormat | null>(null);
+  const tabRefs = useRef<Partial<Record<DimensionTabKey, HTMLButtonElement | null>>>(
+    {},
+  );
 
   useEffect(() => {
     setSnapshotsOpen(false);
   }, [selectedAccountId]);
 
-  const fromIso = useMemo(() => computeFromIso(range), [range]);
+  const accountTimeZone = selectedAccount?.timezone || 'UTC';
+  const fromIso = useMemo(
+    () => computeFromIso(range, accountTimeZone),
+    [range, accountTimeZone],
+  );
 
   const overviewQuery = useQuery({
-    queryKey: ['intelligence-overview', selectedAccountId, range],
+    queryKey: ['intelligence-overview', selectedAccountId, fromIso],
     queryFn: () =>
       apiClient.intelligence.getOverview(selectedAccountId!, { from: fromIso }),
     enabled: Boolean(selectedAccountId),
+    refetchOnMount: 'always',
+    refetchInterval: 30_000,
   });
 
   const qualityQuery = useQuery({
     queryKey: ['intelligence-quality', selectedAccountId],
     queryFn: () => apiClient.intelligence.getDataQuality(selectedAccountId!),
     enabled: Boolean(selectedAccountId),
+    refetchOnMount: 'always',
+    refetchInterval: 30_000,
   });
 
   const refreshMutation = useMutation({
     mutationFn: (accountId: string) => apiClient.intelligence.refreshMart(accountId),
-    onSuccess: (_data, accountId) => {
-      void queryClient.invalidateQueries({
-        queryKey: ['intelligence-quality', accountId],
-      });
+    onSuccess: (data, accountId) => {
+      queryClient.setQueryData(['intelligence-quality', accountId], data);
       void queryClient.invalidateQueries({
         queryKey: ['intelligence-overview', accountId],
       });
-      showToast(t('intelligence.martRefreshedToast'));
+      if (accountId === selectedAccountId) {
+        showToast(t('intelligence.martRefreshedToast'));
+      }
     },
-    onError: (err) => {
+    onError: (err, accountId) => {
+      if (accountId !== selectedAccountId) return;
       showToast(
         err instanceof ApiRequestError
           ? err.message
@@ -326,7 +329,7 @@ export function DataIntelligencePage() {
   const quality = qualityQuery.data;
   const currency = overview?.currency || selectedAccount.currency || 'USD';
   const qualityCurrency = quality?.currency || currency;
-  const timeZone = overview?.timezone || selectedAccount.timezone || 'UTC';
+  const timeZone = overview?.timezone || accountTimeZone;
 
   const handleExport = async (format: ExportFormat) => {
     if (exportingFormat !== null) return;
@@ -338,15 +341,19 @@ export function DataIntelligencePage() {
         { from: fromIso },
       );
       const objectUrl = window.URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = filename;
       try {
-        const anchor = document.createElement('a');
-        anchor.href = objectUrl;
-        anchor.download = filename;
         document.body.appendChild(anchor);
         anchor.click();
-        document.body.removeChild(anchor);
       } finally {
-        window.URL.revokeObjectURL(objectUrl);
+        if (anchor.parentNode) {
+          anchor.parentNode.removeChild(anchor);
+        }
+        window.setTimeout(() => {
+          window.URL.revokeObjectURL(objectUrl);
+        }, 1000);
       }
       showToast(t('intelligence.exportSuccessToast', { filename }));
     } catch (err) {
@@ -401,6 +408,62 @@ export function DataIntelligencePage() {
     }
   };
 
+  const formatAnomalyReason = (sample: FlaggedTradeSample): string => {
+    switch (sample.anomalyType) {
+      case 'REVENGE_TRADE':
+        return t('intelligence.reasonRevenge', {
+          minutes: formatDecimalString(sample.metricValue, 2),
+        });
+      case 'LOT_SPIKE': {
+        const zScore = formatDecimalString(sample.metricValue, 2);
+        if (sample.openedVolume) {
+          return t('intelligence.reasonLotSpike', {
+            volume: formatDecimalString(sample.openedVolume, 2),
+            zScore,
+          });
+        }
+        return t('intelligence.reasonLotSpikeNoVolume', { zScore });
+      }
+      case 'OVERTRADING_DAY': {
+        const count = formatDecimalString(sample.metricValue, 0);
+        const refIso = sample.closedAtUtc ?? sample.openedAtUtc;
+        const refDate = refIso ? new Date(refIso) : null;
+        if (refDate && !Number.isNaN(refDate.getTime())) {
+          return t('intelligence.reasonOvertrading', {
+            date: getTodayDateKeyInTimezone(timeZone, refDate),
+            count,
+          });
+        }
+        return t('intelligence.reasonOvertradingNoDate', { count });
+      }
+      default:
+        return sample.reason;
+    }
+  };
+
+  const handleDimensionTabKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    currentIndex: number,
+  ) => {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') {
+      nextIndex = (currentIndex + 1) % dimensionTabs.length;
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex =
+        (currentIndex - 1 + dimensionTabs.length) % dimensionTabs.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = dimensionTabs.length - 1;
+    }
+    if (nextIndex === null) return;
+    const nextTab = dimensionTabs[nextIndex];
+    if (!nextTab) return;
+    event.preventDefault();
+    setActiveTab(nextTab.key);
+    tabRefs.current[nextTab.key]?.focus();
+  };
+
   return (
     <div className="space-y-6">
       {/* Section 1 — Header & Action Bar */}
@@ -419,7 +482,11 @@ export function DataIntelligencePage() {
 
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Date Range Segmented Control */}
-          <div className="inline-flex rounded-[6px] border border-hairline-strong bg-abyss p-0.5 text-xs">
+          <div
+            role="group"
+            aria-label={t('intelligence.dateRangeAria')}
+            className="inline-flex rounded-[6px] border border-hairline-strong bg-abyss p-0.5 text-xs"
+          >
             {rangeOptions.map((option) => (
               <button
                 key={option.value}
@@ -527,9 +594,9 @@ export function DataIntelligencePage() {
           {/* 3-Stage Medallion Pipeline (Bronze -> Silver -> Gold) */}
           <div className="grid grid-cols-1 items-stretch gap-3 px-6 py-5 lg:grid-cols-[1fr_auto_1fr_auto_1fr]">
             {/* Bronze Stage */}
-            <div className="flex flex-col justify-between rounded-[8px] border border-hairline bg-abyss/50 p-4">
+            <div className="flex min-w-0 flex-col justify-between rounded-[8px] border border-hairline bg-abyss/50 p-4">
               <div>
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] border border-amber-warn/35 bg-amber-warn/12 text-amber-warn">
                       <Layers className="h-3.5 w-3.5" />
@@ -538,7 +605,7 @@ export function DataIntelligencePage() {
                       {t('intelligence.bronzeLayer')}
                     </span>
                   </div>
-                  <span className="num rounded bg-deck px-2 py-0.5 text-[11px] text-slate-muted">
+                  <span className="num max-w-full truncate rounded bg-deck px-2 py-0.5 text-[11px] text-slate-muted">
                     {t('intelligence.bronzeTable')}
                   </span>
                 </div>
@@ -576,9 +643,9 @@ export function DataIntelligencePage() {
             </div>
 
             {/* Silver Stage */}
-            <div className="flex flex-col justify-between rounded-[8px] border border-hairline bg-abyss/50 p-4">
+            <div className="flex min-w-0 flex-col justify-between rounded-[8px] border border-hairline bg-abyss/50 p-4">
               <div>
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] border border-cashflow/35 bg-cashflow/12 text-cashflow">
                       <GitBranch className="h-3.5 w-3.5" />
@@ -587,7 +654,7 @@ export function DataIntelligencePage() {
                       {t('intelligence.silverLayer')}
                     </span>
                   </div>
-                  <span className="num rounded bg-deck px-2 py-0.5 text-[11px] text-slate-muted">
+                  <span className="num max-w-full truncate rounded bg-deck px-2 py-0.5 text-[11px] text-slate-muted">
                     {t('intelligence.silverTable')}
                   </span>
                 </div>
@@ -650,9 +717,9 @@ export function DataIntelligencePage() {
             </div>
 
             {/* Gold Stage */}
-            <div className="flex flex-col justify-between rounded-[8px] border border-harbor/35 bg-harbor/8 p-4">
+            <div className="flex min-w-0 flex-col justify-between rounded-[8px] border border-harbor/35 bg-abyss/50 p-4">
               <div>
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] border border-harbor/45 bg-harbor/15 text-seafoam">
                       <Database className="h-3.5 w-3.5" />
@@ -661,7 +728,7 @@ export function DataIntelligencePage() {
                       {t('intelligence.goldLayer')}
                     </span>
                   </div>
-                  <span className="num rounded bg-deck px-2 py-0.5 text-[11px] text-slate-muted">
+                  <span className="num max-w-full truncate rounded bg-deck px-2 py-0.5 text-[11px] text-slate-muted">
                     {t('intelligence.goldTable')}
                   </span>
                 </div>
@@ -1029,9 +1096,29 @@ export function DataIntelligencePage() {
                   {t('intelligence.metricStreaks')}
                 </p>
                 <p className="num mt-1.5 text-xl font-semibold tracking-tight">
-                  <span className="text-profit">+{overview.quant.maxWinStreak}</span>
+                  <span
+                    className={
+                      overview.quant.maxWinStreak > 0
+                        ? 'text-profit'
+                        : 'text-slate-muted'
+                    }
+                  >
+                    {overview.quant.maxWinStreak > 0
+                      ? `+${overview.quant.maxWinStreak}`
+                      : '0'}
+                  </span>
                   <span className="text-slate-muted"> / </span>
-                  <span className="text-loss">-{overview.quant.maxLossStreak}</span>
+                  <span
+                    className={
+                      overview.quant.maxLossStreak > 0
+                        ? 'text-loss'
+                        : 'text-slate-muted'
+                    }
+                  >
+                    {overview.quant.maxLossStreak > 0
+                      ? `-${overview.quant.maxLossStreak}`
+                      : '0'}
+                  </span>
                 </p>
                 <p className="mt-1 text-xs text-slate-muted">
                   {t('intelligence.streakDetail', {
@@ -1078,13 +1165,20 @@ export function DataIntelligencePage() {
                 aria-label={t('intelligence.slicerHeading')}
                 className="inline-flex flex-wrap rounded-[6px] border border-hairline-strong bg-abyss p-0.5 text-xs"
               >
-                {dimensionTabs.map((tab) => (
+                {dimensionTabs.map((tab, idx) => (
                   <button
                     key={tab.key}
+                    ref={(el) => {
+                      tabRefs.current[tab.key] = el;
+                    }}
+                    id={`intelligence-tab-${tab.key}`}
                     type="button"
                     role="tab"
                     aria-selected={activeTab === tab.key}
+                    aria-controls={`intelligence-tabpanel-${tab.key}`}
+                    tabIndex={activeTab === tab.key ? 0 : -1}
                     onClick={() => setActiveTab(tab.key)}
+                    onKeyDown={(e) => handleDimensionTabKeyDown(e, idx)}
                     className={`rounded-[4px] px-3 py-1.5 font-medium transition-colors ${
                       activeTab === tab.key
                         ? 'bg-deck text-cream'
@@ -1097,7 +1191,13 @@ export function DataIntelligencePage() {
               </div>
             </div>
 
-            <div className="p-6">
+            <div
+              id={`intelligence-tabpanel-${activeTab}`}
+              role="tabpanel"
+              aria-labelledby={`intelligence-tab-${activeTab}`}
+              tabIndex={0}
+              className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-seafoam/60"
+            >
               <DimensionAttributionChart
                 slices={activeSlices}
                 currency={currency}
@@ -1307,7 +1407,7 @@ export function DataIntelligencePage() {
                               ) : null}
                             </div>
                             <p className="max-w-[75ch] text-xs leading-relaxed text-mist">
-                              {sample.reason}
+                              {formatAnomalyReason(sample)}
                             </p>
                           </div>
 

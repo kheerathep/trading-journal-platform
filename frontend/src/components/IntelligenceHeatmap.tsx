@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { usePreferences } from '../context/PreferencesContext';
 import {
   formatMoney,
@@ -81,8 +81,16 @@ export function IntelligenceHeatmap({
 }: IntelligenceHeatmapProps) {
   const { t } = usePreferences();
   const [activeKey, setActiveKey] = useState<string | null>(null);
+  const buttonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
-  const { cellMap, maxAbsPnl } = useMemo(() => {
+  const {
+    cellMap,
+    populatedCells,
+    populatedByDay,
+    indexByKey,
+    firstPopulatedKey,
+    maxAbsPnl,
+  } = useMemo(() => {
     const map = new Map<string, HeatmapCell>();
     let maxAbs = 0;
 
@@ -94,8 +102,120 @@ export function IntelligenceHeatmap({
       }
     }
 
-    return { cellMap: map, maxAbsPnl: maxAbs };
+    const ordered: HeatmapCell[] = [];
+    const byDay = new Map<number, HeatmapCell[]>();
+    const idxMap = new Map<string, number>();
+
+    for (const { day } of DAY_ROWS) {
+      const rowCells: HeatmapCell[] = [];
+      for (const hour of HOURS) {
+        const key = `${day}-${hour}`;
+        const cell = map.get(key);
+        if (cell) {
+          idxMap.set(key, ordered.length);
+          ordered.push(cell);
+          rowCells.push(cell);
+        }
+      }
+      if (rowCells.length > 0) {
+        byDay.set(day, rowCells);
+      }
+    }
+
+    const firstCell = ordered[0];
+    return {
+      cellMap: map,
+      populatedCells: ordered,
+      populatedByDay: byDay,
+      indexByKey: idxMap,
+      firstPopulatedKey: firstCell
+        ? `${firstCell.dayOfWeek}-${firstCell.hourOfDay}`
+        : null,
+      maxAbsPnl: maxAbs,
+    };
   }, [cells]);
+
+  const rovingKey =
+    activeKey && cellMap.has(activeKey) ? activeKey : firstPopulatedKey;
+
+  const findNearestInRow = useCallback(
+    (rowCells: HeatmapCell[], targetHour: number): HeatmapCell => {
+      let best = rowCells[0]!;
+      let bestDist = Math.abs(best.hourOfDay - targetHour);
+      for (let i = 1; i < rowCells.length; i++) {
+        const candidate = rowCells[i]!;
+        const dist = Math.abs(candidate.hourOfDay - targetHour);
+        if (dist < bestDist) {
+          best = candidate;
+          bestDist = dist;
+        }
+      }
+      return best;
+    },
+    [],
+  );
+
+  const handleCellKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLButtonElement>, day: number, hour: number) => {
+      if (populatedCells.length === 0) return;
+      const currentKey = `${day}-${hour}`;
+      const currentIdx = indexByKey.get(currentKey);
+      if (currentIdx === undefined) return;
+
+      let nextKey: string | null = null;
+
+      if (event.key === 'ArrowRight') {
+        const next = populatedCells[(currentIdx + 1) % populatedCells.length];
+        if (next) nextKey = `${next.dayOfWeek}-${next.hourOfDay}`;
+      } else if (event.key === 'ArrowLeft') {
+        const prev =
+          populatedCells[
+            (currentIdx - 1 + populatedCells.length) % populatedCells.length
+          ];
+        if (prev) nextKey = `${prev.dayOfWeek}-${prev.hourOfDay}`;
+      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        for (let offset = 1; offset <= DAY_ROWS.length; offset++) {
+          const candidateDay =
+            (((day - 1 + step * offset) % DAY_ROWS.length) + DAY_ROWS.length) %
+              DAY_ROWS.length +
+            1;
+          if (candidateDay === day) continue;
+          const rowCells = populatedByDay.get(candidateDay);
+          if (rowCells && rowCells.length > 0) {
+            const nearest = findNearestInRow(rowCells, hour);
+            nextKey = `${nearest.dayOfWeek}-${nearest.hourOfDay}`;
+            break;
+          }
+        }
+      } else if (event.key === 'Home') {
+        const rowCells = populatedByDay.get(day);
+        const firstInRow = rowCells?.[0];
+        const firstOverall = populatedCells[0];
+        const target =
+          firstInRow && `${firstInRow.dayOfWeek}-${firstInRow.hourOfDay}` !== currentKey
+            ? firstInRow
+            : firstOverall;
+        if (target) nextKey = `${target.dayOfWeek}-${target.hourOfDay}`;
+      } else if (event.key === 'End') {
+        const rowCells = populatedByDay.get(day);
+        const lastInRow = rowCells?.[rowCells.length - 1];
+        const lastOverall = populatedCells[populatedCells.length - 1];
+        const target =
+          lastInRow && `${lastInRow.dayOfWeek}-${lastInRow.hourOfDay}` !== currentKey
+            ? lastInRow
+            : lastOverall;
+        if (target) nextKey = `${target.dayOfWeek}-${target.hourOfDay}`;
+      }
+
+      if (nextKey) {
+        event.preventDefault();
+        setActiveKey(nextKey);
+        buttonRefs.current.get(nextKey)?.focus();
+      }
+    },
+    [findNearestInRow, indexByKey, populatedByDay, populatedCells],
+  );
 
   const activeCell = activeKey ? (cellMap.get(activeKey) ?? null) : null;
   const activeDayKey = activeCell
@@ -148,7 +268,11 @@ export function IntelligenceHeatmap({
         ) : (
           <>
             <div className="overflow-x-auto pb-1">
-              <div className="min-w-[660px] space-y-1.5">
+              <div
+                role="group"
+                aria-label={t('intelligence.heatmapHeading')}
+                className="min-w-[660px] space-y-1.5"
+              >
                 {/* 24-hour column headers */}
                 <div className="grid grid-cols-[44px_repeat(24,minmax(22px,1fr))] items-center gap-1">
                   <span aria-hidden="true" />
@@ -158,7 +282,7 @@ export function IntelligenceHeatmap({
                       className={`num text-center text-[11px] leading-none ${
                         hour % 3 === 0
                           ? 'font-medium text-mist'
-                          : 'text-slate-muted/75'
+                          : 'text-slate-muted'
                       }`}
                     >
                       {String(hour).padStart(2, '0')}
@@ -209,12 +333,20 @@ export function IntelligenceHeatmap({
                         return (
                           <button
                             key={cellKey}
+                            ref={(el) => {
+                              if (el) {
+                                buttonRefs.current.set(cellKey, el);
+                              } else {
+                                buttonRefs.current.delete(cellKey);
+                              }
+                            }}
                             type="button"
+                            tabIndex={cellKey === rovingKey ? 0 : -1}
                             aria-label={`${detailLabel} — ${netPnlFormatted}`}
-                            aria-pressed={isActive}
                             onMouseEnter={() => setActiveKey(cellKey)}
                             onFocus={() => setActiveKey(cellKey)}
                             onClick={() => setActiveKey(cellKey)}
+                            onKeyDown={(e) => handleCellKeyDown(e, day, hour)}
                             className={`relative flex h-7 w-full cursor-pointer items-center justify-center rounded-[4px] border transition-colors ${getCellToneClass(cell, maxAbsPnl)} ${
                               isActive
                                 ? 'z-10 ring-2 ring-seafoam/90 ring-offset-1 ring-offset-hull'
@@ -237,10 +369,7 @@ export function IntelligenceHeatmap({
             </div>
 
             {/* Pinned inspection bar */}
-            <div
-              aria-live="polite"
-              className="mt-4 flex min-h-[46px] flex-wrap items-center justify-between gap-3 rounded-[8px] border border-hairline bg-abyss/45 px-4 py-2.5"
-            >
+            <div className="mt-4 flex min-h-[46px] flex-wrap items-center justify-between gap-3 rounded-[8px] border border-hairline bg-abyss/45 px-4 py-2.5">
               {activeCell ? (
                 <>
                   <div className="flex items-center gap-2.5 text-xs text-cream">

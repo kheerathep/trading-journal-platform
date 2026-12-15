@@ -6,9 +6,9 @@ Performs:
   2. Dimension attribution (Session, Symbol, Strategy, Emotion, Holding Bucket)
      via DuckDB SQL (with automatic pure-Python stdlib fallback)
   3. Behavioral anomaly detection:
-       - Pure SQL LAG() Revenge Trading (re-entry <= 15 min after losing trade)
-       - Per-symbol Z-Score Lot-Size Spikes (z >= 2.0, min sample size 5 with global fallback)
-       - Overtrading Days (> max(4, 2 * median daily trades))
+       - HEDGING-safe Revenge Trading (re-entry <= 15 min after latest prior closed losing trade)
+       - Per-symbol Z-Score Lot-Size Spikes (z >= 2.0, min sample size 6 with global fallback)
+       - Overtrading Days (> max(4, 2 * median daily trades), bucketed in account local timezone)
   4. Quantitative performance KPIs using exact Decimal money arithmetic
   5. Reproducible Bootstrap Monte Carlo equity & drawdown simulation
   6. JSON summary, executive Markdown report, and (when matplotlib is installed)
@@ -31,10 +31,11 @@ import statistics
 import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 # ---------------------------------------------------------------------------
 # Optional analytics packages (graceful degradation to Python stdlib)
@@ -143,11 +144,14 @@ D_TWO = Decimal("2")
 D_HUNDRED = Decimal("100")
 D_NEG_HUNDRED = Decimal("-100")
 MONEY_QUANT = Decimal("0.0001")
+RATIO_QUANT = Decimal("0.00000001")
+VAR_QUANT = Decimal("0.000000000001")
 SCALE_UNITS = 10_000  # 10^4 fixed-point scale matching DECIMAL(19, 4)
 
 REVENGE_WINDOW_SECONDS = 900  # 15 minutes
 LOT_SPIKE_Z_THRESHOLD = 2.0
-LOT_SPIKE_MIN_SAMPLE_SIZE = 5
+LOT_SPIKE_Z_THRESHOLD_DEC = Decimal("2.0000")
+LOT_SPIKE_MIN_SAMPLE_SIZE = 6
 OVERTRADING_MIN_FLOOR = 4.0
 UNTAGGED = "UNTAGGED"
 
@@ -214,6 +218,32 @@ def round_opt(value: float | None, digits: int = 4) -> float | None:
     if value is None or math.isnan(value) or math.isinf(value):
         return None
     return round(value, digits)
+
+
+def round_half_up_int(numerator: int, denominator: int) -> int:
+    if denominator <= 0:
+        return 0
+    return int((Decimal(numerator) / Decimal(denominator)).to_integral_value(rounding=ROUND_HALF_UP))
+
+
+def resolve_zone(tz_name: str | None) -> ZoneInfo | timezone:
+    if not tz_name or not tz_name.strip():
+        return timezone.utc
+    cleaned = tz_name.strip()
+    try:
+        return ZoneInfo(cleaned)
+    except (ZoneInfoNotFoundError, ValueError, KeyError):
+        return timezone.utc
+
+
+def compute_volume_stats_decimal(values: list[Decimal]) -> tuple[Decimal, Decimal]:
+    """Exact mirror of BehavioralAnomalyDetector.computeSampleStats."""
+    n = len(values)
+    mean = (sum(values, D_ZERO) / Decimal(n)).quantize(RATIO_QUANT, rounding=ROUND_HALF_UP)
+    sum_sq = sum(((v - mean) * (v - mean) for v in values), D_ZERO)
+    variance = (sum_sq / Decimal(n - 1)).quantize(VAR_QUANT, rounding=ROUND_HALF_UP)
+    std_dev = variance.sqrt() if variance > D_ZERO else D_ZERO
+    return mean, std_dev
 
 
 def parse_decimal_opt(raw: str | None) -> Decimal | None:
@@ -622,15 +652,23 @@ def _order_slices(
 
 
 def _compute_overtrading_days_stdlib(closed_trades: list[TradeRow]) -> dict[str, Any]:
+    zone_cache: dict[str, ZoneInfo | timezone] = {}
     by_day: dict[str, list[TradeRow]] = defaultdict(list)
     for t in closed_trades:
         ref = t.closed_at_utc or t.opened_at_utc
         if ref is not None:
-            by_day[ref.strftime("%Y-%m-%d")].append(t)
+            tz_key = (t.timezone_name or "").strip()
+            tz = zone_cache.get(tz_key)
+            if tz is None:
+                tz = resolve_zone(tz_key)
+                zone_cache[tz_key] = tz
+            local_day = ref.astimezone(tz).strftime("%Y-%m-%d")
+            by_day[local_day].append(t)
 
     if not by_day:
         return {
             "count": 0,
+            "active_trading_days": 0,
             "median_daily_trades": 0.0,
             "threshold_gt": OVERTRADING_MIN_FLOOR,
             "overtrading_net_pnl": money_str(D_ZERO),
@@ -650,15 +688,16 @@ def _compute_overtrading_days_stdlib(closed_trades: list[TradeRow]) -> dict[str,
             overtrading_net += day_pnl
             flagged_dates.append(
                 {
-                    "date_utc": day_str,
+                    "date_local": day_str,
                     "trade_count": len(rows),
                     "net_pnl": money_str(day_pnl),
                 }
             )
 
-    flagged_dates.sort(key=lambda d: (-d["trade_count"], d["date_utc"]))
+    flagged_dates.sort(key=lambda d: (-d["trade_count"], d["date_local"]))
     return {
         "count": len(flagged_dates),
+        "active_trading_days": len(by_day),
         "median_daily_trades": round(median_daily, 2),
         "threshold_gt": round(threshold, 2),
         "overtrading_net_pnl": money_str(overtrading_net),
@@ -670,7 +709,7 @@ def run_duckdb_analytics(
     csv_path: Path,
     closed_trades: list[TradeRow],
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any]]:
-    """Run dimension attribution + LAG() revenge trading + Z-score lot spikes in DuckDB SQL."""
+    """Run dimension attribution + HEDGING-safe revenge trading + Z-score lot spikes in DuckDB SQL."""
     con = duckdb.connect(database=":memory:")
     try:
         con.execute("SET TimeZone = 'UTC'")
@@ -686,6 +725,7 @@ def run_duckdb_analytics(
             """
             CREATE VIEW closed_gold_trades AS
             SELECT
+                ROW_NUMBER() OVER () AS row_uid,
                 TRIM(trade_id) AS trade_id,
                 COALESCE(NULLIF(TRIM(symbol), ''), 'UNKNOWN') AS symbol,
                 UPPER(COALESCE(NULLIF(TRIM(direction), ''), 'UNKNOWN')) AS direction,
@@ -780,7 +820,8 @@ def run_duckdb_analytics(
                             ELSE COALESCE(opened_volume, CAST(0 AS DECIMAL(12, 4)))
                         END
                     ) AS total_volume,
-                    COALESCE(CAST(ROUND(AVG(holding_duration_sec)) AS BIGINT), 0) AS avg_holding_seconds
+                    COALESCE(SUM(holding_duration_sec), 0) AS hold_sum,
+                    COUNT(holding_duration_sec) AS hold_n
                 FROM closed_gold_trades
                 GROUP BY {col_name}
                 """
@@ -798,7 +839,7 @@ def run_duckdb_analytics(
                     gross_loss_abs=Decimal(str(r[7])),
                     total_cost_abs=Decimal(str(r[8])),
                     total_volume=Decimal(str(r[9])),
-                    avg_holding_seconds=int(r[10]),
+                    avg_holding_seconds=round_half_up_int(int(r[10]), int(r[11])),
                 )
                 for r in rows
             ]
@@ -812,28 +853,38 @@ def run_duckdb_analytics(
             "by_holding_bucket": query_dimension("holding_bucket", HOLDING_BUCKET_ORDER),
         }
 
-        # Pure SQL LAG() Revenge Trading query (re-entry <= 15 minutes after losing trade)
+        # HEDGING-safe Revenge Trading query: latest prior closed trade <= curr.opened_ts
+        # (matches BehavioralAnomalyDetector.java 1:1; skips trades missing opened_ts)
         revenge_rows = con.execute(
             """
-            WITH ordered AS (
+            WITH candidate_predecessors AS (
                 SELECT
-                    trade_id,
-                    symbol,
-                    opened_ts,
-                    closed_ts,
-                    realized_net_pnl,
-                    LAG(closed_ts) OVER (
-                        ORDER BY COALESCE(opened_ts, closed_ts) ASC, trade_id ASC
-                    ) AS prev_closed_ts,
-                    LAG(realized_net_pnl) OVER (
-                        ORDER BY COALESCE(opened_ts, closed_ts) ASC, trade_id ASC
-                    ) AS prev_net_pnl,
-                    LAG(trade_id) OVER (
-                        ORDER BY COALESCE(opened_ts, closed_ts) ASC, trade_id ASC
-                    ) AS prev_trade_id
-                FROM closed_gold_trades
+                    c.row_uid,
+                    c.trade_id,
+                    c.symbol,
+                    c.opened_ts,
+                    c.closed_ts,
+                    c.realized_net_pnl,
+                    p.trade_id AS prev_trade_id,
+                    p.closed_ts AS prev_closed_ts,
+                    p.realized_net_pnl AS prev_net_pnl,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY c.row_uid
+                        ORDER BY
+                            p.closed_ts DESC NULLS LAST,
+                            p.opened_ts DESC NULLS LAST,
+                            p.trade_id DESC NULLS LAST
+                    ) AS rn
+                FROM closed_gold_trades c
+                LEFT JOIN closed_gold_trades p
+                    ON c.opened_ts IS NOT NULL
+                   AND p.closed_ts IS NOT NULL
+                   AND p.closed_ts <= c.opened_ts
+                   AND (EXTRACT(EPOCH FROM c.opened_ts) - EXTRACT(EPOCH FROM p.closed_ts)) <= ?
+                   AND p.row_uid <> c.row_uid
+                   AND (c.trade_id = '' OR p.trade_id <> c.trade_id)
             ),
-            flagged AS (
+            latest_prior AS (
                 SELECT
                     trade_id,
                     symbol,
@@ -841,14 +892,15 @@ def run_duckdb_analytics(
                     closed_ts,
                     realized_net_pnl,
                     prev_trade_id,
+                    prev_closed_ts,
                     prev_net_pnl,
                     CASE
-                        WHEN prev_closed_ts IS NOT NULL
-                         AND COALESCE(opened_ts, closed_ts) IS NOT NULL
-                        THEN (EXTRACT(EPOCH FROM COALESCE(opened_ts, closed_ts)) - EXTRACT(EPOCH FROM prev_closed_ts))
+                        WHEN opened_ts IS NOT NULL AND prev_closed_ts IS NOT NULL
+                        THEN (EXTRACT(EPOCH FROM opened_ts) - EXTRACT(EPOCH FROM prev_closed_ts))
                         ELSE NULL
                     END AS elapsed_sec
-                FROM ordered
+                FROM candidate_predecessors
+                WHERE rn = 1
             )
             SELECT
                 trade_id,
@@ -860,17 +912,18 @@ def run_duckdb_analytics(
                 prev_net_pnl,
                 elapsed_sec,
                 CASE
-                    WHEN prev_net_pnl < 0
+                    WHEN opened_ts IS NOT NULL
+                     AND prev_net_pnl < 0
                      AND elapsed_sec IS NOT NULL
                      AND elapsed_sec >= 0
                      AND elapsed_sec <= ?
                     THEN TRUE
                     ELSE FALSE
                 END AS is_revenge
-            FROM flagged
+            FROM latest_prior
             ORDER BY COALESCE(opened_ts, closed_ts) ASC, trade_id ASC
             """,
-            [REVENGE_WINDOW_SECONDS],
+            [REVENGE_WINDOW_SECONDS, REVENGE_WINDOW_SECONDS],
         ).fetchall()
 
         revenge_count = 0
@@ -908,7 +961,7 @@ def run_duckdb_analytics(
 
         revenge_samples.sort(key=lambda s: (Decimal(s["realized_net_pnl"]), s["trade_id"]))
 
-        # Per-symbol Z-Score Lot-Size Spike query (z >= 2.0, min sample size 5 with global fallback)
+        # Per-symbol Z-Score Lot-Size Spike query (z >= 2.0, min sample size 6 with global fallback)
         spike_rows = con.execute(
             """
             WITH sym_stats AS (
@@ -988,7 +1041,12 @@ def run_duckdb_analytics(
         for row in spike_rows:
             tid, sym, opened_ts, vol_raw, pnl_raw, b_mean, b_std, z_val = row
             pnl_dec = Decimal(str(pnl_raw))
-            if z_val is not None and float(z_val) >= LOT_SPIKE_Z_THRESHOLD:
+            z_dec = (
+                Decimal(str(z_val)).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+                if z_val is not None and not math.isnan(float(z_val)) and not math.isinf(float(z_val))
+                else None
+            )
+            if z_dec is not None and z_dec >= LOT_SPIKE_Z_THRESHOLD_DEC:
                 spike_count += 1
                 spike_net += pnl_dec
                 if pnl_dec > D_ZERO:
@@ -999,8 +1057,10 @@ def run_duckdb_analytics(
                         "symbol": str(sym),
                         "opened_at_utc": format_utc_iso(opened_ts) if isinstance(opened_ts, datetime) else str(opened_ts or ""),
                         "opened_volume": money_str(Decimal(str(vol_raw))),
-                        "baseline_mean_volume": round(float(b_mean), 4),
-                        "z_score": round(float(z_val), 4),
+                        "baseline_mean_volume": float(
+                            Decimal(str(b_mean)).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+                        ),
+                        "z_score": float(z_dec),
                         "realized_net_pnl": money_str(pnl_dec),
                     }
                 )
@@ -1012,7 +1072,7 @@ def run_duckdb_analytics(
         total_closed = len(closed_trades)
         anomalies = {
             "revenge_trading": {
-                "method": "duckdb_sql_lag",
+                "method": "duckdb_sql_latest_prior_closed",
                 "window_minutes": REVENGE_WINDOW_SECONDS // 60,
                 "count": revenge_count,
                 "pct_of_closed_trades": round((revenge_count / total_closed) * 100.0, 4) if total_closed else 0.0,
@@ -1109,7 +1169,7 @@ def run_stdlib_analytics(
                 gross_loss_abs=v["gl"],
                 total_cost_abs=v["cost"],
                 total_volume=v["vol"],
-                avg_holding_seconds=int(round(v["hold_sum"] / v["hold_n"])) if v["hold_n"] > 0 else 0,
+                avg_holding_seconds=round_half_up_int(v["hold_sum"], v["hold_n"]),
             )
             for k, v in buckets.items()
         ]
@@ -1123,13 +1183,23 @@ def run_stdlib_analytics(
         "by_holding_bucket": aggregate_dimension(lambda t: t.holding_bucket, HOLDING_BUCKET_ORDER),
     }
 
-    # LAG() Revenge Trading (ordered by COALESCE(opened_at_utc, closed_at_utc) ASC, trade_id ASC)
-    epoch_min = datetime(1970, 1, 1, tzinfo=timezone.utc)
-    open_ordered = sorted(
-        closed_trades,
-        key=lambda t: (t.opened_at_utc or t.closed_at_utc or epoch_min, t.trade_id),
+    # HEDGING-safe Revenge Trading: latest prior closed trade <= curr.opened_at_utc
+    # (O(N) advancing cursor over closed_sorted; skips trades missing opened_at_utc)
+    epoch_max = datetime(9999, 12, 31, 23, 59, 59, 999999, tzinfo=timezone.utc)
+    with_open = [t for t in closed_trades if t.opened_at_utc is not None]
+    without_open = [t for t in closed_trades if t.opened_at_utc is None]
+    with_open.sort(key=lambda t: (t.opened_at_utc, t.trade_id))
+
+    closed_sorted = [t for t in closed_trades if t.closed_at_utc is not None]
+    closed_sorted.sort(
+        key=lambda t: (
+            t.closed_at_utc,
+            t.opened_at_utc if t.opened_at_utc is not None else epoch_max,
+            t.trade_id,
+        )
     )
 
+    revenge_window = timedelta(seconds=REVENGE_WINDOW_SECONDS)
     revenge_count = 0
     revenge_wins = 0
     revenge_net = D_ZERO
@@ -1138,20 +1208,34 @@ def run_stdlib_analytics(
     non_revenge_net = D_ZERO
     revenge_samples: list[dict[str, Any]] = []
 
-    prev_trade: TradeRow | None = None
-    for curr in open_ordered:
+    cursor = 0
+    n_closed_ts = len(closed_sorted)
+    for curr in with_open:
+        curr_open = curr.opened_at_utc
+        assert curr_open is not None
+        while cursor < n_closed_ts and closed_sorted[cursor].closed_at_utc <= curr_open:
+            cursor += 1
+
+        prev_trade: TradeRow | None = None
+        idx = cursor - 1
+        while idx >= 0:
+            cand = closed_sorted[idx]
+            if cand is not curr and (not curr.trade_id or cand.trade_id != curr.trade_id):
+                prev_trade = cand
+                break
+            idx -= 1
+
         is_revenge = False
         elapsed_sec: float | None = None
-        curr_open = curr.opened_at_utc or curr.closed_at_utc
         if (
             prev_trade is not None
             and prev_trade.closed_at_utc is not None
-            and curr_open is not None
             and prev_trade.realized_net_pnl < D_ZERO
         ):
-            elapsed_sec = (curr_open - prev_trade.closed_at_utc).total_seconds()
-            if 0.0 <= elapsed_sec <= float(REVENGE_WINDOW_SECONDS):
+            delta = curr_open - prev_trade.closed_at_utc
+            if timedelta(0) <= delta <= revenge_window:
                 is_revenge = True
+                elapsed_sec = delta.total_seconds()
 
         if is_revenge and prev_trade is not None and elapsed_sec is not None:
             revenge_count += 1
@@ -1175,26 +1259,29 @@ def run_stdlib_analytics(
             if curr.realized_net_pnl > D_ZERO:
                 non_revenge_wins += 1
 
-        prev_trade = curr
+    for curr in without_open:
+        non_revenge_count += 1
+        non_revenge_net += curr.realized_net_pnl
+        if curr.realized_net_pnl > D_ZERO:
+            non_revenge_wins += 1
 
     revenge_samples.sort(key=lambda s: (Decimal(s["realized_net_pnl"]), s["trade_id"]))
 
-    # Per-symbol Z-Score Lot-Size Spikes (z >= 2.0, min sample size 5, global fallback)
-    vols_by_symbol: dict[str, list[float]] = defaultdict(list)
-    all_vols: list[float] = []
+    # Per-symbol Z-Score Lot-Size Spikes (z >= 2.0, min sample size 6, global fallback)
+    vols_by_symbol: dict[str, list[Decimal]] = defaultdict(list)
+    all_vols: list[Decimal] = []
     for t in closed_trades:
         if t.opened_volume is not None:
-            fv = float(t.opened_volume)
-            vols_by_symbol[t.symbol].append(fv)
-            all_vols.append(fv)
+            vols_by_symbol[t.symbol].append(t.opened_volume)
+            all_vols.append(t.opened_volume)
 
-    sym_stats: dict[str, tuple[float, float]] = {}
+    sym_stats: dict[str, tuple[Decimal, Decimal]] = {}
     for sym, vals in vols_by_symbol.items():
         if len(vals) >= LOT_SPIKE_MIN_SAMPLE_SIZE:
-            sym_stats[sym] = (statistics.fmean(vals), statistics.stdev(vals))
+            sym_stats[sym] = compute_volume_stats_decimal(vals)
 
-    global_stats: tuple[float, float] | None = (
-        (statistics.fmean(all_vols), statistics.stdev(all_vols))
+    global_stats: tuple[Decimal, Decimal] | None = (
+        compute_volume_stats_decimal(all_vols)
         if len(all_vols) >= LOT_SPIKE_MIN_SAMPLE_SIZE
         else None
     )
@@ -1208,12 +1295,14 @@ def run_stdlib_analytics(
     for t in closed_trades:
         flagged = False
         if t.opened_volume is not None:
-            stats_pair = sym_stats.get(t.symbol) or global_stats
+            stats_pair = sym_stats[t.symbol] if t.symbol in sym_stats else global_stats
             if stats_pair is not None:
                 mean_v, std_v = stats_pair
-                if std_v > 0.0:
-                    z_val = (float(t.opened_volume) - mean_v) / std_v
-                    if z_val >= LOT_SPIKE_Z_THRESHOLD:
+                if std_v > D_ZERO:
+                    z_dec = ((t.opened_volume - mean_v) / std_v).quantize(
+                        MONEY_QUANT, rounding=ROUND_HALF_UP
+                    )
+                    if z_dec >= LOT_SPIKE_Z_THRESHOLD_DEC:
                         flagged = True
                         spike_count += 1
                         spike_net += t.realized_net_pnl
@@ -1225,8 +1314,10 @@ def run_stdlib_analytics(
                                 "symbol": t.symbol,
                                 "opened_at_utc": format_utc_iso(t.opened_at_utc),
                                 "opened_volume": money_str(t.opened_volume),
-                                "baseline_mean_volume": round(mean_v, 4),
-                                "z_score": round(z_val, 4),
+                                "baseline_mean_volume": float(
+                                    mean_v.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+                                ),
+                                "z_score": float(z_dec),
                                 "realized_net_pnl": money_str(t.realized_net_pnl),
                             }
                         )
@@ -1238,7 +1329,7 @@ def run_stdlib_analytics(
     total_closed = len(closed_trades)
     anomalies = {
         "revenge_trading": {
-            "method": "stdlib_lag",
+            "method": "stdlib_latest_prior_closed",
             "window_minutes": REVENGE_WINDOW_SECONDS // 60,
             "count": revenge_count,
             "pct_of_closed_trades": round((revenge_count / total_closed) * 100.0, 4) if total_closed else 0.0,
@@ -1454,53 +1545,80 @@ def compute_quant_metrics(
             r_values.append(t.r_multiple)
 
     count_dec = Decimal(n)
-    win_rate_pct = float((Decimal(winning) * D_HUNDRED) / count_dec)
-    profit_factor = float(gross_profit / gross_loss_abs) if gross_loss_abs > D_ZERO else None
+    win_rate_pct = float(
+        ((Decimal(winning) * D_HUNDRED) / count_dec).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+    )
+    profit_factor = (
+        float((gross_profit / gross_loss_abs).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP))
+        if gross_loss_abs > D_ZERO
+        else None
+    )
 
+    raw_payoff_ratio: Decimal | None = None
     payoff_ratio: Decimal | None = None
     if losing > 0 and gross_loss_abs > D_ZERO:
-        avg_win = (gross_profit / Decimal(winning)) if winning > 0 else D_ZERO
-        avg_loss_abs = gross_loss_abs / Decimal(losing)
+        avg_win = (
+            (gross_profit / Decimal(winning)).quantize(RATIO_QUANT, rounding=ROUND_HALF_UP)
+            if winning > 0
+            else D_ZERO
+        )
+        avg_loss_abs = (gross_loss_abs / Decimal(losing)).quantize(RATIO_QUANT, rounding=ROUND_HALF_UP)
         if avg_loss_abs > D_ZERO:
-            payoff_ratio = avg_win / avg_loss_abs
+            raw_payoff_ratio = (avg_win / avg_loss_abs).quantize(RATIO_QUANT, rounding=ROUND_HALF_UP)
+            payoff_ratio = raw_payoff_ratio.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
 
     expectancy = net_pnl / count_dec
 
     kelly_pct: float | None = None
     half_kelly_pct: float | None = None
-    if payoff_ratio is not None and payoff_ratio > D_ZERO:
-        win_prob = Decimal(winning) / count_dec
-        loss_prob = D_ONE - win_prob
-        raw_kelly = (win_prob - (loss_prob / payoff_ratio)) * D_HUNDRED
-        clamped_kelly = max(D_NEG_HUNDRED, min(D_HUNDRED, raw_kelly))
+    decisive = winning + losing
+    if decisive > 0 and raw_payoff_ratio is not None and raw_payoff_ratio > D_ZERO:
+        decisive_dec = Decimal(decisive)
+        win_prob = (Decimal(winning) / decisive_dec).quantize(RATIO_QUANT, rounding=ROUND_HALF_UP)
+        loss_prob = (Decimal(losing) / decisive_dec).quantize(RATIO_QUANT, rounding=ROUND_HALF_UP)
+        loss_over_payoff = (loss_prob / raw_payoff_ratio).quantize(RATIO_QUANT, rounding=ROUND_HALF_UP)
+        raw_kelly = (win_prob - loss_over_payoff) * D_HUNDRED
+        clamped_kelly = max(D_NEG_HUNDRED, min(D_HUNDRED, raw_kelly)).quantize(
+            MONEY_QUANT, rounding=ROUND_HALF_UP
+        )
         kelly_pct = float(clamped_kelly)
-        half_kelly_pct = float(clamped_kelly / D_TWO)
+        half_kelly_pct = float((clamped_kelly / D_TWO).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP))
 
     trade_sharpe: float | None = None
     trade_sortino: float | None = None
     if n >= 2:
-        mean_dec = net_pnl / count_dec
-        sum_sq_diff = sum(((p - mean_dec) ** 2 for p in pnls), D_ZERO)
-        sum_downside_sq = sum((p ** 2 for p in pnls if p < D_ZERO), D_ZERO)
+        mean_dec = (net_pnl / count_dec).quantize(RATIO_QUANT, rounding=ROUND_HALF_UP)
+        sum_sq_diff = sum(((p - mean_dec) * (p - mean_dec) for p in pnls), D_ZERO)
+        sum_downside_sq = sum((p * p for p in pnls if p < D_ZERO), D_ZERO)
 
-        sample_var = float(sum_sq_diff / Decimal(n - 1))
-        if sample_var > 0.0:
-            sample_std = math.sqrt(sample_var)
-            if sample_std > 0.0:
-                trade_sharpe = float(mean_dec) / sample_std
+        sample_var = (sum_sq_diff / Decimal(n - 1)).quantize(VAR_QUANT, rounding=ROUND_HALF_UP)
+        if sample_var > D_ZERO:
+            sample_std = sample_var.sqrt()
+            if sample_std > D_ZERO:
+                trade_sharpe = float((mean_dec / sample_std).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP))
 
-        downside_var = float(sum_downside_sq / count_dec)
-        if downside_var > 0.0:
-            downside_dev = math.sqrt(downside_var)
-            if downside_dev > 0.0:
-                trade_sortino = float(mean_dec) / downside_dev
+        downside_var = (sum_downside_sq / count_dec).quantize(VAR_QUANT, rounding=ROUND_HALF_UP)
+        if downside_var > D_ZERO:
+            downside_dev = downside_var.sqrt()
+            if downside_dev > D_ZERO:
+                trade_sortino = float((mean_dec / downside_dev).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP))
 
-    recovery_factor = float(net_pnl / max_dd_abs) if max_dd_abs > D_ZERO else None
-    cost_drag_pct = (
-        float((total_cost_abs * D_HUNDRED) / gross_profit) if gross_profit > D_ZERO else None
+    recovery_factor = (
+        float((net_pnl / max_dd_abs).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP))
+        if max_dd_abs > D_ZERO
+        else None
     )
-    avg_holding_seconds = int(round(holding_sum / holding_count)) if holding_count > 0 else 0
-    avg_r = float(sum(r_values, D_ZERO) / Decimal(len(r_values))) if r_values else None
+    cost_drag_pct = (
+        float(((total_cost_abs * D_HUNDRED) / gross_profit).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP))
+        if gross_profit > D_ZERO
+        else None
+    )
+    avg_holding_seconds = round_half_up_int(holding_sum, holding_count)
+    avg_r = (
+        float((sum(r_values, D_ZERO) / Decimal(len(r_values))).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP))
+        if r_values
+        else None
+    )
 
     return {
         "closed_trade_count": n,
@@ -1511,22 +1629,22 @@ def compute_quant_metrics(
         "gross_profit": money_str(gross_profit),
         "gross_loss_abs": money_str(gross_loss_abs),
         "total_cost_abs": money_str(total_cost_abs),
-        "win_rate_pct": round(win_rate_pct, 4),
-        "profit_factor": round_opt(profit_factor, 4),
-        "payoff_ratio": round_opt(float(payoff_ratio), 4) if payoff_ratio is not None else None,
+        "win_rate_pct": win_rate_pct,
+        "profit_factor": profit_factor,
+        "payoff_ratio": float(payoff_ratio) if payoff_ratio is not None else None,
         "expectancy": money_str(expectancy),
-        "kelly_fraction_pct": round_opt(kelly_pct, 4),
-        "half_kelly_fraction_pct": round_opt(half_kelly_pct, 4),
-        "trade_sharpe_ratio": round_opt(trade_sharpe, 4),
-        "trade_sortino_ratio": round_opt(trade_sortino, 4),
-        "cost_drag_pct": round_opt(cost_drag_pct, 4),
+        "kelly_fraction_pct": kelly_pct,
+        "half_kelly_fraction_pct": half_kelly_pct,
+        "trade_sharpe_ratio": trade_sharpe,
+        "trade_sortino_ratio": trade_sortino,
+        "cost_drag_pct": cost_drag_pct,
         "max_historical_drawdown_abs": money_str(max_dd_abs),
         "max_historical_drawdown_pct": round(max_dd_pct, 4),
-        "recovery_factor": round_opt(recovery_factor, 4),
+        "recovery_factor": recovery_factor,
         "max_win_streak": max_win_streak,
         "max_loss_streak": max_loss_streak,
         "avg_holding_seconds": avg_holding_seconds,
-        "avg_r_multiple": round_opt(avg_r, 4),
+        "avg_r_multiple": avg_r,
     }
 
 
@@ -2199,18 +2317,23 @@ def render_markdown_report(summary: dict[str, Any], currency: str) -> str:
     spk = anom["lot_size_spikes"]
     otd = anom["overtrading_days"]
 
+    flagged_local_str = (
+        ", ".join(f"`{d['date_local']}` ({d['trade_count']})" for d in otd["flagged_dates"])
+        if otd["flagged_dates"]
+        else "None"
+    )
     lines.extend(
         [
             "| Anomaly Pattern | Flagged Count | Share / Threshold | Flagged Net PnL | Baseline / Comparison |",
             "|---|---:|---|---:|---|",
-            f"| **Revenge Trading** (`LAG()`, ≤{rev['window_minutes']}m after loss) | {rev['count']} | {rev['pct_of_closed_trades']:.1f}% of closed | "
+            f"| **Revenge Trading** (latest prior closed, ≤{rev['window_minutes']}m after loss) | {rev['count']} | {rev['pct_of_closed_trades']:.1f}% of closed | "
             f"{money_display(rev['revenge_net_pnl'], currency)} | Non-revenge: {money_display(rev['non_revenge_net_pnl'], currency)} "
             f"(WR {_fmt_ratio(rev['revenge_win_rate_pct'], '%')} vs {_fmt_ratio(rev['non_revenge_win_rate_pct'], '%')}) |",
-            f"| **Lot-Size Spikes** (Per-symbol Z ≥ {spk['z_threshold']:.1f}) | {spk['count']} | {spk['pct_of_closed_trades']:.1f}% of closed | "
+            f"| **Lot-Size Spikes** (Per-symbol Z ≥ {spk['z_threshold']:.1f}, min n={spk['min_sample_size']}) | {spk['count']} | {spk['pct_of_closed_trades']:.1f}% of closed | "
             f"{money_display(spk['lot_spike_net_pnl'], currency)} | Non-spike: {money_display(spk['non_spike_net_pnl'], currency)} "
             f"(WR {_fmt_ratio(spk['lot_spike_win_rate_pct'], '%')}) |",
-            f"| **Overtrading Days** (> max(4, 2× median)) | {otd['count']} day(s) | > {otd['threshold_gt']:.1f} trades/day (median {otd['median_daily_trades']:.1f}) | "
-            f"{money_display(otd['overtrading_net_pnl'], currency)} | Flagged dates: {len(otd['flagged_dates'])} |",
+            f"| **Overtrading Days** (> max(4, 2× median), local TZ) | {otd['count']} day(s) | > {otd['threshold_gt']:.1f} trades/day (median {otd['median_daily_trades']:.1f}, {otd['active_trading_days']} active days) | "
+            f"{money_display(otd['overtrading_net_pnl'], currency)} | Flagged local dates: {flagged_local_str} |",
             "",
         ]
     )

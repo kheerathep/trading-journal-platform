@@ -25,7 +25,7 @@ export interface QuantMetrics {
   totalCostAbs: string;
   maxWinStreak: number;
   maxLossStreak: number;
-  avgHoldingSeconds: string | number;
+  avgHoldingSeconds: string;
 }
 
 export interface DimensionSlice {
@@ -41,7 +41,7 @@ export interface DimensionSlice {
   profitFactor: string | null;
   expectancy: string;
   totalVolume: string;
-  avgHoldingSeconds: string | number;
+  avgHoldingSeconds: string;
 }
 
 export interface HeatmapCell {
@@ -107,7 +107,7 @@ export interface DataQualitySnapshot {
   reconciliationDiff: string;
   reconciliationPassed: boolean;
   journalCompletenessPct: string;
-  ingestionLagSeconds: string | number | null;
+  ingestionLagSeconds: string | null;
   overallQualityScore: string;
   evaluatedAtUtc: string;
 }
@@ -127,7 +127,7 @@ export interface DataQualityReport {
   reconciliationDiff: string;
   reconciliationPassed: boolean;
   journalCompletenessPct: string;
-  ingestionLagSeconds: string | number | null;
+  ingestionLagSeconds: string | null;
   lastSyncAtUtc: string | null;
   lastMartRefreshAtUtc: string | null;
   accuracyScore: string;
@@ -151,7 +151,7 @@ export interface DailyMartRow {
   swapTotal: string;
   feeTotal: string;
   totalVolume: string;
-  avgHoldingSeconds: string | number;
+  avgHoldingSeconds: string;
   avgRMultiple: string | null;
   taggedTradeCount: number;
   revengeTradeCount: number;

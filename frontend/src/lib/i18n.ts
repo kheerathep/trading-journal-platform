@@ -739,6 +739,7 @@ const en = {
     '{account} — medallion warehouse observability, quant metrics, and behavioral diagnostics ({tz})',
   'intelligence.emptyAccountDesc':
     'Add a MetaTrader 5 or manual trading account inside MT5 connections to inspect medallion data quality, quant attribution, and behavioral anomalies.',
+  'intelligence.dateRangeAria': 'Date range filter',
   'intelligence.range30d': '30D',
   'intelligence.range90d': '90D',
   'intelligence.rangeYtd': 'YTD',
@@ -804,7 +805,7 @@ const en = {
   'intelligence.metricCostDrag': 'Cost drag',
   'intelligence.metricStreaks': 'Max streaks',
   'intelligence.metricAvgHold': 'Avg hold duration',
-  'intelligence.streakDetail': '+{win}W / -{loss}L',
+  'intelligence.streakDetail': '{win}W / {loss}L',
   'intelligence.costTotalHint': 'Total fees: {amount}',
   'intelligence.slicerHeading': 'Multi-dimensional attribution',
   'intelligence.slicerSubtitle':
@@ -832,6 +833,8 @@ const en = {
   'intelligence.colExpectancy': 'Expectancy',
   'intelligence.colAvgHold': 'Avg hold',
   'intelligence.colNetPnl': 'Net PnL',
+  'intelligence.recordWinLoss': '{win}W / {loss}L',
+  'intelligence.recordWinLossBe': '{win}W / {loss}L / {be}BE',
   'intelligence.noSliceData':
     'No closed trades available in this date window to attribute across dimensions.',
   'intelligence.heatmapHeading': 'Day × hour performance heatmap',
@@ -870,6 +873,15 @@ const en = {
   'intelligence.badgeRevenge': 'Revenge trade',
   'intelligence.badgeLotSpike': 'Lot spike',
   'intelligence.badgeOvertrading': 'Overtrading',
+  'intelligence.reasonRevenge': 'Opened {minutes} min after a losing trade',
+  'intelligence.reasonLotSpike':
+    'Opened volume {volume} is {zScore} SD above baseline',
+  'intelligence.reasonLotSpikeNoVolume':
+    'Position size is {zScore} SD above baseline',
+  'intelligence.reasonOvertrading':
+    'Day {date} recorded {count} trades above your daily baseline',
+  'intelligence.reasonOvertradingNoDate':
+    'Session recorded {count} trades above your daily baseline',
 } as const;
 
 export type TranslationKey = keyof typeof en;
@@ -1610,6 +1622,7 @@ const th: Record<TranslationKey, string> = {
     '{account} — ตรวจสอบคุณภาพคลังข้อมูล สถิติเชิงปริมาณ และการตรวจจับพฤติกรรมการเทรด ({tz})',
   'intelligence.emptyAccountDesc':
     'เพิ่มบัญชี MetaTrader 5 หรือบัญชีบันทึกเองในหน้า การเชื่อมต่อ MT5 เพื่อดูคุณภาพข้อมูล สถิติเชิงปริมาณ และความผิดปกติของพฤติกรรมการเทรด',
+  'intelligence.dateRangeAria': 'ตัวกรองช่วงเวลา',
   'intelligence.range30d': '30 วัน',
   'intelligence.range90d': '90 วัน',
   'intelligence.rangeYtd': 'ตั้งแต่ต้นปี',
@@ -1702,6 +1715,8 @@ const th: Record<TranslationKey, string> = {
   'intelligence.colExpectancy': 'ค่าคาดหวัง',
   'intelligence.colAvgHold': 'ถือเฉลี่ย',
   'intelligence.colNetPnl': 'กำไร/ขาดทุนสุทธิ',
+  'intelligence.recordWinLoss': 'ชนะ {win} / แพ้ {loss}',
+  'intelligence.recordWinLossBe': 'ชนะ {win} / แพ้ {loss} / เท่าทุน {be}',
   'intelligence.noSliceData':
     'ไม่มีออเดอร์ที่ปิดแล้วในช่วงเวลานี้สำหรับแยกวิเคราะห์ตามมิติ',
   'intelligence.heatmapHeading': 'แผนที่ความร้อนผลการเทรด (วัน × ชั่วโมง)',
@@ -1739,6 +1754,15 @@ const th: Record<TranslationKey, string> = {
   'intelligence.badgeRevenge': 'เทรดแก้มือ',
   'intelligence.badgeLotSpike': 'ล็อตพุ่ง',
   'intelligence.badgeOvertrading': 'เทรดถี่เกินไป',
+  'intelligence.reasonRevenge': 'เปิดออเดอร์หลังปิดขาดทุนเพียง {minutes} นาที',
+  'intelligence.reasonLotSpike':
+    'เปิดขนาด {volume} ล็อต สูงกว่าค่าเฉลี่ยปกติ {zScore} SD',
+  'intelligence.reasonLotSpikeNoVolume':
+    'ขนาดออเดอร์สูงกว่าค่าเฉลี่ยปกติ {zScore} SD',
+  'intelligence.reasonOvertrading':
+    'วันที่ {date} มีการเทรด {count} ออเดอร์ เกินกว่าเกณฑ์ปกติรายวัน',
+  'intelligence.reasonOvertradingNoDate':
+    'วันดังกล่าวมีการเทรด {count} ออเดอร์ เกินกว่าเกณฑ์ปกติรายวัน',
 };
 
 export const translations: Record<Language, Record<TranslationKey, string>> = {

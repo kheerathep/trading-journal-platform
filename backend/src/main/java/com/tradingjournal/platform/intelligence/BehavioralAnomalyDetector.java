@@ -30,7 +30,7 @@ public class BehavioralAnomalyDetector {
     private static final int SCALE_MONEY = 4;
     private static final int SCALE_ZSCORE = 4;
     private static final int SCALE_METRIC = 2;
-    private static final int MIN_SAMPLE_SIZE_FOR_LOT_SPIKE = 5;
+    private static final int MIN_SAMPLE_SIZE_FOR_LOT_SPIKE = 6;
     private static final long REVENGE_WINDOW_MILLIS = Duration.ofMinutes(15).toMillis();
     private static final BigDecimal MILLIS_PER_MINUTE = BigDecimal.valueOf(60_000L);
     private static final BigDecimal LOT_SPIKE_Z_THRESHOLD = new BigDecimal("2.0000");
@@ -52,6 +52,15 @@ public class BehavioralAnomalyDetector {
     }
 
     public AnomalyAnalysis analyze(List<Trade> closedTradesChronological, ZoneId accountZone) {
+        return analyze(closedTradesChronological, accountZone, null, null);
+    }
+
+    public AnomalyAnalysis analyze(
+        List<Trade> closedTradesChronological,
+        ZoneId accountZone,
+        Instant fromUtc,
+        Instant toUtc
+    ) {
         if (closedTradesChronological == null || closedTradesChronological.isEmpty()) {
             AnomalySummaryResponse emptySummary = new AnomalySummaryResponse(
                 0,
@@ -101,13 +110,29 @@ public class BehavioralAnomalyDetector {
         Set<Trade> revengeTrades = Collections.newSetFromMap(new IdentityHashMap<>());
         List<FlaggedTradeSampleResponse> flaggedSamples = new ArrayList<>();
 
-        // 1. Revenge trading detection
+        // 1. Revenge trading detection (predecessors over full history, O(N) advancing cursor)
+        int closedCursor = 0;
+        int closedCount = closedSorted.size();
         for (Trade current : sorted) {
-            Instant currentOpenedAt = coalesceOpenOrClose(current);
+            Instant currentOpenedAt = current.getOpenedAtUtc();
             if (currentOpenedAt == null) {
                 continue;
             }
-            Trade prevClosed = findMostRecentClosedBeforeOrAt(closedSorted, current, currentOpenedAt);
+            while (closedCursor < closedCount
+                && !closedSorted.get(closedCursor).getClosedAtUtc().isAfter(currentOpenedAt)) {
+                closedCursor++;
+            }
+            if (!isInWindow(current, fromUtc, toUtc)) {
+                continue;
+            }
+            Trade prevClosed = null;
+            for (int j = closedCursor - 1; j >= 0; j--) {
+                Trade candidate = closedSorted.get(j);
+                if (!isSameTrade(candidate, current)) {
+                    prevClosed = candidate;
+                    break;
+                }
+            }
             if (prevClosed == null) {
                 continue;
             }
@@ -132,7 +157,7 @@ public class BehavioralAnomalyDetector {
             }
         }
 
-        // 2. Lot-size spike detection
+        // 2. Lot-size spike detection (baselines over full history, flagging scoped to [fromUtc, toUtc])
         Map<String, List<BigDecimal>> volumesBySymbol = new HashMap<>();
         List<BigDecimal> allVolumes = new ArrayList<>();
         for (Trade t : sorted) {
@@ -158,6 +183,9 @@ public class BehavioralAnomalyDetector {
         Set<Trade> lotSpikeTrades = Collections.newSetFromMap(new IdentityHashMap<>());
 
         for (Trade current : sorted) {
+            if (!isInWindow(current, fromUtc, toUtc)) {
+                continue;
+            }
             BigDecimal vol = current.getOpenedVolume();
             if (vol == null) {
                 continue;
@@ -186,7 +214,7 @@ public class BehavioralAnomalyDetector {
             }
         }
 
-        // 3. Overtrading days detection
+        // 3. Overtrading days detection (median & threshold over full history, scoped to [fromUtc, toUtc])
         Map<LocalDate, List<Trade>> tradesByLocalDate = new LinkedHashMap<>();
         for (Trade t : sorted) {
             Instant refInstant = t.getClosedAtUtc() != null ? t.getClosedAtUtc() : t.getOpenedAtUtc();
@@ -205,9 +233,18 @@ public class BehavioralAnomalyDetector {
         for (Map.Entry<LocalDate, List<Trade>> entry : tradesByLocalDate.entrySet()) {
             int dayCount = entry.getValue().size();
             if (BigDecimal.valueOf(dayCount).compareTo(overtradingThreshold) > 0) {
+                List<Trade> inWindowDayTrades = new ArrayList<>();
+                for (Trade t : entry.getValue()) {
+                    if (isInWindow(t, fromUtc, toUtc)) {
+                        inWindowDayTrades.add(t);
+                    }
+                }
+                if (inWindowDayTrades.isEmpty()) {
+                    continue;
+                }
                 overtradingDates.add(entry.getKey());
                 Trade latestOfDay = null;
-                for (Trade t : entry.getValue()) {
+                for (Trade t : inWindowDayTrades) {
                     overtradingNetPnl = overtradingNetPnl.add(safeMoney(t.getRealizedNetPnl()));
                     if (latestOfDay == null || isAfterByClose(t, latestOfDay)) {
                         latestOfDay = t;
@@ -225,12 +262,15 @@ public class BehavioralAnomalyDetector {
             }
         }
 
-        // Aggregate PnLs
+        // Aggregate PnLs over in-window trades
         BigDecimal revengeNetPnl = BigDecimal.ZERO;
         BigDecimal nonRevengeNetPnl = BigDecimal.ZERO;
         BigDecimal lotSpikeNetPnl = BigDecimal.ZERO;
 
         for (Trade t : sorted) {
+            if (!isInWindow(t, fromUtc, toUtc)) {
+                continue;
+            }
             BigDecimal pnl = safeMoney(t.getRealizedNetPnl());
             if (revengeTrades.contains(t)) {
                 revengeNetPnl = revengeNetPnl.add(pnl);
@@ -285,19 +325,22 @@ public class BehavioralAnomalyDetector {
         return trade.getOpenedAtUtc() != null ? trade.getOpenedAtUtc() : trade.getClosedAtUtc();
     }
 
-    private Trade findMostRecentClosedBeforeOrAt(List<Trade> closedSorted, Trade current, Instant currentOpenedAt) {
-        Trade candidate = null;
-        for (Trade t : closedSorted) {
-            if (t == current || (t.getId() != null && t.getId().equals(current.getId()))) {
-                continue;
-            }
-            Instant closedAt = t.getClosedAtUtc();
-            if (closedAt.isAfter(currentOpenedAt)) {
-                break;
-            }
-            candidate = t;
+    private static boolean isSameTrade(Trade a, Trade b) {
+        return a == b || (a.getId() != null && a.getId().equals(b.getId()));
+    }
+
+    private static boolean isInWindow(Trade trade, Instant fromUtc, Instant toUtc) {
+        if (fromUtc == null && toUtc == null) {
+            return true;
         }
-        return candidate;
+        Instant ref = trade.getClosedAtUtc() != null ? trade.getClosedAtUtc() : trade.getOpenedAtUtc();
+        if (ref == null) {
+            return false;
+        }
+        if (fromUtc != null && ref.isBefore(fromUtc)) {
+            return false;
+        }
+        return toUtc == null || !ref.isAfter(toUtc);
     }
 
     private VolumeStats computeSampleStats(List<BigDecimal> values) {

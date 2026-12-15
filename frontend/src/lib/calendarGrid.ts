@@ -58,6 +58,93 @@ export function getCurrentYearMonthInTimezone(
 }
 
 /**
+ * Shifts a civil date key (`YYYY-MM-DD`) by `deltaDays` calendar days using pure UTC date math.
+ */
+export function shiftDateKey(dateKey: string, deltaDays: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!match) {
+    return dateKey;
+  }
+  const year = Number.parseInt(match[1]!, 10);
+  const month = Number.parseInt(match[2]!, 10);
+  const day = Number.parseInt(match[3]!, 10);
+  const shifted = new Date(Date.UTC(year, month - 1, day + deltaDays));
+  return formatDateKey(
+    shifted.getUTCFullYear(),
+    shifted.getUTCMonth() + 1,
+    shifted.getUTCDate(),
+  );
+}
+
+function getZonedWallClockAsUtcMillis(utcMillis: number, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(utcMillis));
+
+  const getPart = (type: Intl.DateTimeFormatPartTypes): number =>
+    Number.parseInt(parts.find((p) => p.type === type)?.value ?? '0', 10);
+
+  return Date.UTC(
+    getPart('year'),
+    getPart('month') - 1,
+    getPart('day'),
+    getPart('hour') % 24,
+    getPart('minute'),
+    getPart('second'),
+    0,
+  );
+}
+
+/**
+ * Converts a local civil date (`YYYY-MM-DD`) at `00:00:00` in the given IANA `timeZone`
+ * to its exact UTC ISO-8601 instant string, handling DST transitions cleanly.
+ * Falls back to UTC midnight if `timeZone` is invalid.
+ */
+export function localDateStartToUtcIso(dateKey: string, timeZone: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!match) {
+    return new Date(0).toISOString();
+  }
+  const year = Number.parseInt(match[1]!, 10);
+  const month = Number.parseInt(match[2]!, 10);
+  const day = Number.parseInt(match[3]!, 10);
+  const targetAsUtc = Date.UTC(year, month - 1, day, 0, 0, 0, 0);
+  const tz = timeZone || 'UTC';
+
+  try {
+    const offset0 = getZonedWallClockAsUtcMillis(targetAsUtc, tz) - targetAsUtc;
+    const t1 = targetAsUtc - offset0;
+    const wall1 = getZonedWallClockAsUtcMillis(t1, tz);
+    if (wall1 === targetAsUtc) {
+      return new Date(t1).toISOString();
+    }
+
+    const offset1 = wall1 - t1;
+    const t2 = targetAsUtc - offset1;
+    const wall2 = getZonedWallClockAsUtcMillis(t2, tz);
+    if (wall2 === targetAsUtc) {
+      return new Date(t2).toISOString();
+    }
+
+    // Spring-forward DST gap at 00:00 local: `t1` lands on the first valid instant of `dateKey`
+    // (e.g. 01:00 local), whereas `t2` steps back into the previous day.
+    if (wall1 > targetAsUtc && wall2 < targetAsUtc) {
+      return new Date(t1).toISOString();
+    }
+    return new Date(t2).toISOString();
+  } catch {
+    return new Date(targetAsUtc).toISOString();
+  }
+}
+
+/**
  * Builds Monday-first calendar weeks for the requested (year, month)
  * and aggregates weekly net PnL using exact BigInt decimal addition.
  */

@@ -106,6 +106,7 @@ describe('apiClient.intelligence', () => {
 
   afterEach(() => {
     setUnauthorizedHandler(null);
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -208,7 +209,40 @@ describe('apiClient.intelligence', () => {
     );
   });
 
-  it('exportDataset falls back to default filename when Content-Disposition is absent', async () => {
+  it('exportDataset prefers RFC 5987 filename*=UTF-8 over filename= and decodes percent-encoding', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response('trade_id,symbol\n1,XAUUSD\n', {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv;charset=UTF-8',
+          'Content-Disposition':
+            "attachment; filename=\"fallback.csv\"; filename*=UTF-8''meridian%20gold-trades-2026-12-15.csv",
+        },
+      }),
+    );
+
+    const { filename } = await apiClient.intelligence.exportDataset('acc-3', 'csv');
+    expect(filename).toBe('meridian gold-trades-2026-12-15.csv');
+
+    fetchMock.mockResolvedValueOnce(
+      new Response('trade_id,symbol\n1,XAUUSD\n', {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv;charset=UTF-8',
+          'Content-Disposition':
+            "attachment; filename=\"safe-fallback.csv\"; filename*=UTF-8''%E0%A4%A",
+        },
+      }),
+    );
+
+    const malformedRes = await apiClient.intelligence.exportDataset('acc-3', 'csv');
+    expect(malformedRes.filename).toBe('safe-fallback.csv');
+  });
+
+  it('exportDataset falls back to UTC-dated default filename when Content-Disposition is absent', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-15T14:30:00Z'));
+
     fetchMock.mockResolvedValueOnce(
       new Response('[{"tradeId":"1"}]', {
         status: 200,
@@ -221,7 +255,7 @@ describe('apiClient.intelligence', () => {
       'json',
     );
 
-    expect(filename).toBe('meridian-gold-trades.json');
+    expect(filename).toBe('meridian-gold-trades-2026-12-15.json');
     expect(await blob.text()).toBe('[{"tradeId":"1"}]');
   });
 
