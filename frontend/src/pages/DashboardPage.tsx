@@ -22,6 +22,7 @@ import {
 import { EquityCurveChart } from '../components/EquityCurveChart';
 import { RiskGuardrailsStrip } from '../components/RiskGuardrailsStrip';
 import { Button } from '../components/ui/Button';
+import { DatePicker } from '../components/ui/DatePicker';
 import {
   DashboardOverviewSkeleton,
   TableSkeleton,
@@ -253,30 +254,28 @@ export function DashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-end gap-2.5">
-          <div>
+          <div className="min-w-[152px] flex-1 sm:w-[158px] sm:flex-none">
             <label htmlFor="dash-from" className="block text-xs text-slate-muted">
               {t('dashboard.fromUtc')}
             </label>
-            <input
+            <DatePicker
               id="dash-from"
-              type="date"
-              lang="en-GB"
               value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
-              className="num mt-1 h-9 rounded-[6px] border border-hairline-strong bg-deck px-2.5 text-xs text-cream"
+              onChange={setFromDate}
+              rangeStart={fromDate}
+              rangeEnd={toDate}
             />
           </div>
-          <div>
+          <div className="min-w-[152px] flex-1 sm:w-[158px] sm:flex-none">
             <label htmlFor="dash-to" className="block text-xs text-slate-muted">
               {t('dashboard.toUtc')}
             </label>
-            <input
+            <DatePicker
               id="dash-to"
-              type="date"
-              lang="en-GB"
               value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
-              className="num mt-1 h-9 rounded-[6px] border border-hairline-strong bg-deck px-2.5 text-xs text-cream"
+              onChange={setToDate}
+              rangeStart={fromDate}
+              rangeEnd={toDate}
             />
           </div>
           {fromDate || toDate ? (

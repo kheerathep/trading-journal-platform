@@ -62,6 +62,16 @@ const en = {
   'common.tokenCopied': 'Integration token copied to clipboard.',
   'common.keyCopied': 'Authenticator setup key copied to clipboard.',
 
+  // Date picker
+  'datePicker.placeholder': 'dd / mm / yyyy',
+  'datePicker.openCalendar': 'Open calendar',
+  'datePicker.prevMonth': 'Previous month',
+  'datePicker.nextMonth': 'Next month',
+  'datePicker.monthSelectAria': 'Select month',
+  'datePicker.yearSelectAria': 'Select year',
+  'datePicker.todayUtc': 'Today (UTC)',
+  'datePicker.clear': 'Clear',
+
   // Navigation & Shell
   'nav.skipToContent': 'Skip to main content',
   'nav.mainAria': 'Main navigation',
@@ -947,6 +957,16 @@ const th: Record<TranslationKey, string> = {
   'common.copyFailed': 'เบราว์เซอร์ไม่อนุญาตคัดลอกอัตโนมัติ กรุณาลากคลุมเพื่อคัดลอกเอง',
   'common.tokenCopied': 'คัดลอกโทเค็นเชื่อมต่อลงคลิปบอร์ดแล้ว',
   'common.keyCopied': 'คัดลอกคีย์ตั้งค่า 2FA ลงคลิปบอร์ดแล้ว',
+
+  // Date picker
+  'datePicker.placeholder': 'วว / ดด / ปปปป',
+  'datePicker.openCalendar': 'เปิดปฏิทินเลือกวันที่',
+  'datePicker.prevMonth': 'เดือนก่อนหน้า',
+  'datePicker.nextMonth': 'เดือนถัดไป',
+  'datePicker.monthSelectAria': 'เลือกเดือน',
+  'datePicker.yearSelectAria': 'เลือกปี',
+  'datePicker.todayUtc': 'วันนี้ (UTC)',
+  'datePicker.clear': 'ล้างค่า',
 
   // Navigation & Shell
   'nav.skipToContent': 'ข้ามไปที่เนื้อหาหลัก',

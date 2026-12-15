@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addDecimalStrings,
+  formatDateKeyForDisplay,
   formatDecimalString,
   formatHoldingDuration,
   formatMoney,
@@ -200,6 +201,14 @@ describe('formatters (BigInt/string financial precision)', () => {
     expect(shiftDateKey('2026-03-01', -1)).toBe('2026-02-28');
     expect(shiftDateKey('2024-03-01', -1)).toBe('2024-02-29');
     expect(shiftDateKey('2026-01-15', -30)).toBe('2025-12-16');
+  });
+
+  it('formats YYYY-MM-DD date keys cleanly in both EN and TH Gregorian locales', () => {
+    expect(formatDateKeyForDisplay('', 'en-GB')).toBe('');
+    expect(formatDateKeyForDisplay('2026-12-15', 'en-GB')).toBe('15 Dec 2026');
+    const thai = formatDateKeyForDisplay('2026-12-15', 'th-TH-u-ca-gregory');
+    expect(thai).toContain('2026');
+    expect(thai).not.toContain('2569');
   });
 });
 

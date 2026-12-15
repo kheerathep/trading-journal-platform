@@ -301,6 +301,33 @@ export function toUtcDayEndIso(dateInput: string): string | undefined {
   return `${dateInput}T23:59:59.999Z`;
 }
 
+/**
+ * Formats a `YYYY-MM-DD` civil date key in the active Gregorian locale (e.g. `15 Dec 2026` or `15 ธ.ค. 2026`).
+ */
+export function formatDateKeyForDisplay(
+  dateKey: string | null | undefined,
+  locale = 'en-GB',
+): string {
+  if (!dateKey) return '';
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!match) return dateKey;
+  const year = Number.parseInt(match[1]!, 10);
+  const month = Number.parseInt(match[2]!, 10);
+  const day = Number.parseInt(match[3]!, 10);
+  const utcMidday = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  if (Number.isNaN(utcMidday.getTime())) return dateKey;
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(utcMidday);
+  } catch {
+    return dateKey;
+  }
+}
+
 export function pnlColorClass(raw: string | null | undefined): string {
   const sign = getDecimalSign(raw);
   if (sign === 'positive') return 'text-profit';

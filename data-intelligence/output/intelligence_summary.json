@@ -1,0 +1,820 @@
+{
+  "generated_at_utc": "2026-12-15T15:30:43Z",
+  "input_file": "data-intelligence/sample_data/sample_gold_trades.csv",
+  "parameters": {
+    "simulations": 1000,
+    "horizon": 100,
+    "starting_equity": "10000.0000",
+    "seed": 42
+  },
+  "engine": {
+    "python_version": "3.15.2",
+    "sql_engine": "stdlib",
+    "dataframe_engine": "stdlib",
+    "monte_carlo_engine": "stdlib",
+    "chart_engine": "skipped",
+    "installed_packages": {
+      "duckdb": null,
+      "pandas": null,
+      "numpy": null,
+      "matplotlib": null
+    }
+  },
+  "data_quality": {
+    "schema_valid": true,
+    "exact_header_order_match": true,
+    "expected_column_count": 33,
+    "actual_column_count": 33,
+    "missing_columns": [],
+    "extra_columns": [],
+    "total_rows": 84,
+    "closed_rows": 84,
+    "non_closed_rows": 0,
+    "status_breakdown": {
+      "CLOSED": 84
+    },
+    "duplicate_trade_id_count": 0,
+    "duplicate_trade_ids_sample": [],
+    "empty_trade_id_count": 0,
+    "null_opened_at_utc_count": 0,
+    "null_closed_at_utc_count": 0,
+    "closed_trades_missing_closed_at_utc": 0,
+    "null_realized_net_pnl_count": 0,
+    "journal_tagged_closed_count": 71,
+    "journal_completeness_pct": 84.5238,
+    "date_range_utc": {
+      "earliest_opened_at_utc": "2026-10-30T08:00:00Z",
+      "latest_closed_at_utc": "2026-12-11T16:37:00Z"
+    },
+    "account_context": {
+      "account_ids": [
+        "bdd640fb-0667-4ad1-9c80-317fa3b1799d"
+      ],
+      "account_names": [
+        "Meridian Quant Demo"
+      ],
+      "currencies": [
+        "USD"
+      ],
+      "timezones": [
+        "Asia/Bangkok"
+      ]
+    }
+  },
+  "quant_metrics": {
+    "closed_trade_count": 84,
+    "winning_trades": 48,
+    "losing_trades": 36,
+    "breakeven_trades": 0,
+    "net_pnl": "3951.9942",
+    "gross_profit": "9651.7941",
+    "gross_loss_abs": "5699.7999",
+    "total_cost_abs": "126.1325",
+    "win_rate_pct": 57.1429,
+    "profit_factor": 1.6934,
+    "payoff_ratio": 1.27,
+    "expectancy": "47.0476",
+    "kelly_fraction_pct": 23.3975,
+    "half_kelly_fraction_pct": 11.6988,
+    "trade_sharpe_ratio": 0.2414,
+    "trade_sortino_ratio": 0.3949,
+    "cost_drag_pct": 1.3068,
+    "max_historical_drawdown_abs": "1236.6584",
+    "max_historical_drawdown_pct": 9.687,
+    "recovery_factor": 3.1957,
+    "max_win_streak": 5,
+    "max_loss_streak": 6,
+    "avg_holding_seconds": 12456,
+    "avg_r_multiple": 0.4221
+  },
+  "dimensions": {
+    "by_session": [
+      {
+        "key": "ASIA",
+        "trade_count": 19,
+        "winning_trades": 4,
+        "losing_trades": 15,
+        "breakeven_trades": 0,
+        "win_rate_pct": 21.0526,
+        "net_pnl": "-2389.8191",
+        "gross_profit": "320.1800",
+        "gross_loss_abs": "2709.9991",
+        "profit_factor": 0.1181,
+        "expectancy": "-125.7800",
+        "total_cost_abs": "35.6080",
+        "total_volume": "5.4100",
+        "avg_holding_seconds": 1506
+      },
+      {
+        "key": "LONDON",
+        "trade_count": 29,
+        "winning_trades": 24,
+        "losing_trades": 5,
+        "breakeven_trades": 0,
+        "win_rate_pct": 82.7586,
+        "net_pnl": "4828.9962",
+        "gross_profit": "5376.0121",
+        "gross_loss_abs": "547.0159",
+        "profit_factor": 9.8279,
+        "expectancy": "166.5171",
+        "total_cost_abs": "39.8095",
+        "total_volume": "5.6500",
+        "avg_holding_seconds": 6019
+      },
+      {
+        "key": "LONDON_NY_OVERLAP",
+        "trade_count": 19,
+        "winning_trades": 13,
+        "losing_trades": 6,
+        "breakeven_trades": 0,
+        "win_rate_pct": 68.4211,
+        "net_pnl": "2234.9199",
+        "gross_profit": "2950.4799",
+        "gross_loss_abs": "715.5600",
+        "profit_factor": 4.1233,
+        "expectancy": "117.6274",
+        "total_cost_abs": "22.4450",
+        "total_volume": "2.9900",
+        "avg_holding_seconds": 42688
+      },
+      {
+        "key": "NEW_YORK",
+        "trade_count": 9,
+        "winning_trades": 5,
+        "losing_trades": 4,
+        "breakeven_trades": 0,
+        "win_rate_pct": 55.5556,
+        "net_pnl": "374.7334",
+        "gross_profit": "837.4821",
+        "gross_loss_abs": "462.7487",
+        "profit_factor": 1.8098,
+        "expectancy": "41.6370",
+        "total_cost_abs": "9.9500",
+        "total_volume": "1.4800",
+        "avg_holding_seconds": 1820
+      },
+      {
+        "key": "OFF_HOURS",
+        "trade_count": 8,
+        "winning_trades": 2,
+        "losing_trades": 6,
+        "breakeven_trades": 0,
+        "win_rate_pct": 25.0,
+        "net_pnl": "-1096.8362",
+        "gross_profit": "167.6400",
+        "gross_loss_abs": "1264.4762",
+        "profit_factor": 0.1326,
+        "expectancy": "-137.1045",
+        "total_cost_abs": "18.3200",
+        "total_volume": "2.5200",
+        "avg_holding_seconds": 1958
+      }
+    ],
+    "by_symbol": [
+      {
+        "key": "USDJPY",
+        "trade_count": 15,
+        "winning_trades": 10,
+        "losing_trades": 5,
+        "breakeven_trades": 0,
+        "win_rate_pct": 66.6667,
+        "net_pnl": "1678.9037",
+        "gross_profit": "2297.2456",
+        "gross_loss_abs": "618.3419",
+        "profit_factor": 3.7152,
+        "expectancy": "111.9269",
+        "total_cost_abs": "18.2330",
+        "total_volume": "2.4500",
+        "avg_holding_seconds": 20172
+      },
+      {
+        "key": "EURUSD",
+        "trade_count": 18,
+        "winning_trades": 12,
+        "losing_trades": 6,
+        "breakeven_trades": 0,
+        "win_rate_pct": 66.6667,
+        "net_pnl": "1331.8305",
+        "gross_profit": "2339.7525",
+        "gross_loss_abs": "1007.9220",
+        "profit_factor": 2.3214,
+        "expectancy": "73.9906",
+        "total_cost_abs": "30.8195",
+        "total_volume": "4.1800",
+        "avg_holding_seconds": 30463
+      },
+      {
+        "key": "GBPUSD",
+        "trade_count": 16,
+        "winning_trades": 10,
+        "losing_trades": 6,
+        "breakeven_trades": 0,
+        "win_rate_pct": 62.5,
+        "net_pnl": "1119.9400",
+        "gross_profit": "1946.3200",
+        "gross_loss_abs": "826.3800",
+        "profit_factor": 2.3552,
+        "expectancy": "69.9963",
+        "total_cost_abs": "24.8500",
+        "total_volume": "3.5500",
+        "avg_holding_seconds": 3896
+      },
+      {
+        "key": "US100",
+        "trade_count": 15,
+        "winning_trades": 8,
+        "losing_trades": 7,
+        "breakeven_trades": 0,
+        "win_rate_pct": 53.3333,
+        "net_pnl": "263.6830",
+        "gross_profit": "1448.7010",
+        "gross_loss_abs": "1185.0180",
+        "profit_factor": 1.2225,
+        "expectancy": "17.5789",
+        "total_cost_abs": "19.5170",
+        "total_volume": "3.4700",
+        "avg_holding_seconds": 4224
+      },
+      {
+        "key": "XAUUSD",
+        "trade_count": 20,
+        "winning_trades": 8,
+        "losing_trades": 12,
+        "breakeven_trades": 0,
+        "win_rate_pct": 40.0,
+        "net_pnl": "-442.3630",
+        "gross_profit": "1619.7750",
+        "gross_loss_abs": "2062.1380",
+        "profit_factor": 0.7855,
+        "expectancy": "-22.1182",
+        "total_cost_abs": "32.7130",
+        "total_volume": "4.4000",
+        "avg_holding_seconds": 3483
+      }
+    ],
+    "by_strategy": [
+      {
+        "key": "Liquidity Sweep",
+        "trade_count": 24,
+        "winning_trades": 17,
+        "losing_trades": 7,
+        "breakeven_trades": 0,
+        "win_rate_pct": 70.8333,
+        "net_pnl": "3010.6225",
+        "gross_profit": "3802.7245",
+        "gross_loss_abs": "792.1020",
+        "profit_factor": 4.8008,
+        "expectancy": "125.4426",
+        "total_cost_abs": "27.1175",
+        "total_volume": "3.7900",
+        "avg_holding_seconds": 24598
+      },
+      {
+        "key": "VWAP Pullback",
+        "trade_count": 10,
+        "winning_trades": 8,
+        "losing_trades": 2,
+        "breakeven_trades": 0,
+        "win_rate_pct": 80.0,
+        "net_pnl": "1605.6829",
+        "gross_profit": "1842.1988",
+        "gross_loss_abs": "236.5159",
+        "profit_factor": 7.7889,
+        "expectancy": "160.5683",
+        "total_cost_abs": "12.3000",
+        "total_volume": "1.6800",
+        "avg_holding_seconds": 27924
+      },
+      {
+        "key": "UNTAGGED",
+        "trade_count": 13,
+        "winning_trades": 10,
+        "losing_trades": 3,
+        "breakeven_trades": 0,
+        "win_rate_pct": 76.9231,
+        "net_pnl": "1471.5018",
+        "gross_profit": "1863.3518",
+        "gross_loss_abs": "391.8500",
+        "profit_factor": 4.7553,
+        "expectancy": "113.1924",
+        "total_cost_abs": "13.7210",
+        "total_volume": "1.9800",
+        "avg_holding_seconds": 5211
+      },
+      {
+        "key": "London Breakout",
+        "trade_count": 11,
+        "winning_trades": 7,
+        "losing_trades": 4,
+        "breakeven_trades": 0,
+        "win_rate_pct": 63.6364,
+        "net_pnl": "1154.3890",
+        "gross_profit": "1585.9270",
+        "gross_loss_abs": "431.5380",
+        "profit_factor": 3.6751,
+        "expectancy": "104.9445",
+        "total_cost_abs": "19.1280",
+        "total_volume": "2.7300",
+        "avg_holding_seconds": 6033
+      },
+      {
+        "key": "Mean Reversion",
+        "trade_count": 2,
+        "winning_trades": 1,
+        "losing_trades": 1,
+        "breakeven_trades": 0,
+        "win_rate_pct": 50.0,
+        "net_pnl": "59.2313",
+        "gross_profit": "168.5200",
+        "gross_loss_abs": "109.2887",
+        "profit_factor": 1.542,
+        "expectancy": "29.6157",
+        "total_cost_abs": "2.5300",
+        "total_volume": "0.3500",
+        "avg_holding_seconds": 2040
+      },
+      {
+        "key": "FOMO Chase",
+        "trade_count": 24,
+        "winning_trades": 5,
+        "losing_trades": 19,
+        "breakeven_trades": 0,
+        "win_rate_pct": 20.8333,
+        "net_pnl": "-3349.4333",
+        "gross_profit": "389.0720",
+        "gross_loss_abs": "3738.5053",
+        "profit_factor": 0.1041,
+        "expectancy": "-139.5597",
+        "total_cost_abs": "51.3360",
+        "total_volume": "7.5200",
+        "avg_holding_seconds": 1605
+      }
+    ],
+    "by_emotion": [
+      {
+        "key": "Calm",
+        "trade_count": 21,
+        "winning_trades": 17,
+        "losing_trades": 4,
+        "breakeven_trades": 0,
+        "win_rate_pct": 80.9524,
+        "net_pnl": "3187.4321",
+        "gross_profit": "3629.0921",
+        "gross_loss_abs": "441.6600",
+        "profit_factor": 8.2169,
+        "expectancy": "151.7825",
+        "total_cost_abs": "22.2980",
+        "total_volume": "3.2600",
+        "avg_holding_seconds": 5469
+      },
+      {
+        "key": "Focused",
+        "trade_count": 21,
+        "winning_trades": 15,
+        "losing_trades": 6,
+        "breakeven_trades": 0,
+        "win_rate_pct": 71.4286,
+        "net_pnl": "2813.9923",
+        "gross_profit": "3479.0282",
+        "gross_loss_abs": "665.0359",
+        "profit_factor": 5.2313,
+        "expectancy": "133.9996",
+        "total_cost_abs": "25.6175",
+        "total_volume": "3.3800",
+        "avg_holding_seconds": 38811
+      },
+      {
+        "key": "UNTAGGED",
+        "trade_count": 13,
+        "winning_trades": 10,
+        "losing_trades": 3,
+        "breakeven_trades": 0,
+        "win_rate_pct": 76.9231,
+        "net_pnl": "1471.5018",
+        "gross_profit": "1863.3518",
+        "gross_loss_abs": "391.8500",
+        "profit_factor": 4.7553,
+        "expectancy": "113.1924",
+        "total_cost_abs": "13.7210",
+        "total_volume": "1.9800",
+        "avg_holding_seconds": 5211
+      },
+      {
+        "key": "Impatient",
+        "trade_count": 5,
+        "winning_trades": 2,
+        "losing_trades": 3,
+        "breakeven_trades": 0,
+        "win_rate_pct": 40.0,
+        "net_pnl": "-8.6100",
+        "gross_profit": "344.8500",
+        "gross_loss_abs": "353.4600",
+        "profit_factor": 0.9756,
+        "expectancy": "-1.7220",
+        "total_cost_abs": "13.5100",
+        "total_volume": "1.9600",
+        "avg_holding_seconds": 1884
+      },
+      {
+        "key": "Tilted",
+        "trade_count": 2,
+        "winning_trades": 0,
+        "losing_trades": 2,
+        "breakeven_trades": 0,
+        "win_rate_pct": 0.0,
+        "net_pnl": "-864.7800",
+        "gross_profit": "0.0000",
+        "gross_loss_abs": "864.7800",
+        "profit_factor": 0.0,
+        "expectancy": "-432.3900",
+        "total_cost_abs": "17.7800",
+        "total_volume": "2.8000",
+        "avg_holding_seconds": 600
+      },
+      {
+        "key": "Anxious",
+        "trade_count": 22,
+        "winning_trades": 4,
+        "losing_trades": 18,
+        "breakeven_trades": 0,
+        "win_rate_pct": 18.1818,
+        "net_pnl": "-2647.5420",
+        "gross_profit": "335.4720",
+        "gross_loss_abs": "2983.0140",
+        "profit_factor": 0.1125,
+        "expectancy": "-120.3428",
+        "total_cost_abs": "33.2060",
+        "total_volume": "4.6700",
+        "avg_holding_seconds": 1729
+      }
+    ],
+    "by_holding_bucket": [
+      {
+        "key": "SCALP_LT_15M",
+        "trade_count": 8,
+        "winning_trades": 3,
+        "losing_trades": 5,
+        "breakeven_trades": 0,
+        "win_rate_pct": 37.5,
+        "net_pnl": "-1016.6300",
+        "gross_profit": "371.6200",
+        "gross_loss_abs": "1388.2500",
+        "profit_factor": 0.2677,
+        "expectancy": "-127.0788",
+        "total_cost_abs": "24.5700",
+        "total_volume": "3.7500",
+        "avg_holding_seconds": 683
+      },
+      {
+        "key": "INTRADAY_15M_2H",
+        "trade_count": 54,
+        "winning_trades": 25,
+        "losing_trades": 29,
+        "breakeven_trades": 0,
+        "win_rate_pct": 46.2963,
+        "net_pnl": "730.4939",
+        "gross_profit": "4852.2618",
+        "gross_loss_abs": "4121.7679",
+        "profit_factor": 1.1772,
+        "expectancy": "13.5277",
+        "total_cost_abs": "74.9860",
+        "total_volume": "10.8500",
+        "avg_holding_seconds": 2957
+      },
+      {
+        "key": "SESSION_2H_24H",
+        "trade_count": 19,
+        "winning_trades": 17,
+        "losing_trades": 2,
+        "breakeven_trades": 0,
+        "win_rate_pct": 89.4737,
+        "net_pnl": "3455.2846",
+        "gross_profit": "3645.0666",
+        "gross_loss_abs": "189.7820",
+        "profit_factor": 19.2066,
+        "expectancy": "181.8571",
+        "total_cost_abs": "20.6365",
+        "total_volume": "2.9000",
+        "avg_holding_seconds": 8719
+      },
+      {
+        "key": "SWING_GT_24H",
+        "trade_count": 3,
+        "winning_trades": 3,
+        "losing_trades": 0,
+        "breakeven_trades": 0,
+        "win_rate_pct": 100.0,
+        "net_pnl": "782.8457",
+        "gross_profit": "782.8457",
+        "gross_loss_abs": "0.0000",
+        "profit_factor": null,
+        "expectancy": "260.9486",
+        "total_cost_abs": "5.9400",
+        "total_volume": "0.5500",
+        "avg_holding_seconds": 238500
+      }
+    ],
+    "by_strategy_emotion": [
+      {
+        "strategy_tag": "Liquidity Sweep",
+        "emotion_tag": "Calm",
+        "trade_count": 12,
+        "winning_trades": 10,
+        "win_rate_pct": 83.3333,
+        "net_pnl": "1923.3043",
+        "expectancy": "160.2754"
+      },
+      {
+        "strategy_tag": "UNTAGGED",
+        "emotion_tag": "UNTAGGED",
+        "trade_count": 13,
+        "winning_trades": 10,
+        "win_rate_pct": 76.9231,
+        "net_pnl": "1471.5018",
+        "expectancy": "113.1924"
+      },
+      {
+        "strategy_tag": "Liquidity Sweep",
+        "emotion_tag": "Focused",
+        "trade_count": 10,
+        "winning_trades": 7,
+        "win_rate_pct": 70.0,
+        "net_pnl": "1319.4582",
+        "expectancy": "131.9458"
+      },
+      {
+        "strategy_tag": "VWAP Pullback",
+        "emotion_tag": "Calm",
+        "trade_count": 5,
+        "winning_trades": 5,
+        "win_rate_pct": 100.0,
+        "net_pnl": "1136.6788",
+        "expectancy": "227.3358"
+      },
+      {
+        "strategy_tag": "London Breakout",
+        "emotion_tag": "Focused",
+        "trade_count": 6,
+        "winning_trades": 4,
+        "win_rate_pct": 66.6667,
+        "net_pnl": "735.6900",
+        "expectancy": "122.6150"
+      },
+      {
+        "strategy_tag": "VWAP Pullback",
+        "emotion_tag": "Focused",
+        "trade_count": 4,
+        "winning_trades": 3,
+        "win_rate_pct": 75.0,
+        "net_pnl": "590.3241",
+        "expectancy": "147.5810"
+      },
+      {
+        "strategy_tag": "London Breakout",
+        "emotion_tag": "Impatient",
+        "trade_count": 1,
+        "winning_trades": 1,
+        "win_rate_pct": 100.0,
+        "net_pnl": "291.2500",
+        "expectancy": "291.2500"
+      },
+      {
+        "strategy_tag": "Mean Reversion",
+        "emotion_tag": "Focused",
+        "trade_count": 1,
+        "winning_trades": 1,
+        "win_rate_pct": 100.0,
+        "net_pnl": "168.5200",
+        "expectancy": "168.5200"
+      },
+      {
+        "strategy_tag": "London Breakout",
+        "emotion_tag": "Calm",
+        "trade_count": 4,
+        "winning_trades": 2,
+        "win_rate_pct": 50.0,
+        "net_pnl": "127.4490",
+        "expectancy": "31.8623"
+      },
+      {
+        "strategy_tag": "FOMO Chase",
+        "emotion_tag": "Impatient",
+        "trade_count": 1,
+        "winning_trades": 1,
+        "win_rate_pct": 100.0,
+        "net_pnl": "53.6000",
+        "expectancy": "53.6000"
+      },
+      {
+        "strategy_tag": "Mean Reversion",
+        "emotion_tag": "Anxious",
+        "trade_count": 1,
+        "winning_trades": 0,
+        "win_rate_pct": 0.0,
+        "net_pnl": "-109.2887",
+        "expectancy": "-109.2887"
+      },
+      {
+        "strategy_tag": "VWAP Pullback",
+        "emotion_tag": "Impatient",
+        "trade_count": 1,
+        "winning_trades": 0,
+        "win_rate_pct": 0.0,
+        "net_pnl": "-121.3200",
+        "expectancy": "-121.3200"
+      },
+      {
+        "strategy_tag": "Liquidity Sweep",
+        "emotion_tag": "Impatient",
+        "trade_count": 2,
+        "winning_trades": 0,
+        "win_rate_pct": 0.0,
+        "net_pnl": "-232.1400",
+        "expectancy": "-116.0700"
+      },
+      {
+        "strategy_tag": "FOMO Chase",
+        "emotion_tag": "Tilted",
+        "trade_count": 2,
+        "winning_trades": 0,
+        "win_rate_pct": 0.0,
+        "net_pnl": "-864.7800",
+        "expectancy": "-432.3900"
+      },
+      {
+        "strategy_tag": "FOMO Chase",
+        "emotion_tag": "Anxious",
+        "trade_count": 21,
+        "winning_trades": 4,
+        "win_rate_pct": 19.0476,
+        "net_pnl": "-2538.2533",
+        "expectancy": "-120.8692"
+      }
+    ]
+  },
+  "behavioral_anomalies": {
+    "revenge_trading": {
+      "method": "stdlib_latest_prior_closed",
+      "window_minutes": 15,
+      "count": 6,
+      "pct_of_closed_trades": 7.1429,
+      "revenge_net_pnl": "-1334.6500",
+      "non_revenge_net_pnl": "5286.6442",
+      "revenge_win_rate_pct": 16.6667,
+      "non_revenge_win_rate_pct": 60.2564,
+      "avg_revenge_pnl": "-222.4417",
+      "avg_non_revenge_pnl": "67.7775",
+      "samples": [
+        {
+          "trade_id": "76f2dbfe-cd29-436f-a222-82e174daaebf",
+          "symbol": "EURUSD",
+          "opened_at_utc": "2026-11-19T03:01:00Z",
+          "minutes_after_loss": 4.0,
+          "previous_trade_id": "8498e113-b227-462c-b53d-4330cdda24ba",
+          "previous_net_pnl": "-119.2704",
+          "realized_net_pnl": "-435.0000"
+        },
+        {
+          "trade_id": "715629ee-e893-4e3d-b354-ea6f61607459",
+          "symbol": "US100",
+          "opened_at_utc": "2026-12-04T04:00:00Z",
+          "minutes_after_loss": 6.0,
+          "previous_trade_id": "9b37a22b-6a8a-416f-83b2-90d08edddfcd",
+          "previous_net_pnl": "-110.5600",
+          "realized_net_pnl": "-429.7800"
+        },
+        {
+          "trade_id": "ff9ab5c2-9f04-4aed-b552-332702627f73",
+          "symbol": "XAUUSD",
+          "opened_at_utc": "2026-11-05T02:11:00Z",
+          "minutes_after_loss": 7.0,
+          "previous_trade_id": "21813d25-6552-48a6-83ff-50113d1a85dd",
+          "previous_net_pnl": "-120.1007",
+          "realized_net_pnl": "-196.1100"
+        },
+        {
+          "trade_id": "3f4b1a70-c074-418e-825a-609f7337c599",
+          "symbol": "XAUUSD",
+          "opened_at_utc": "2026-11-19T04:36:00Z",
+          "minutes_after_loss": 10.0,
+          "previous_trade_id": "e45b712e-b822-4688-90a4-44329cd6c852",
+          "previous_net_pnl": "-131.1200",
+          "realized_net_pnl": "-171.4800"
+        },
+        {
+          "trade_id": "9e87e04c-a208-4977-a9f2-533683f4a9a9",
+          "symbol": "EURUSD",
+          "opened_at_utc": "2026-11-17T13:08:00Z",
+          "minutes_after_loss": 5.0,
+          "previous_trade_id": "e6b3c944-cb32-4e35-b922-bac282dc4c8e",
+          "previous_net_pnl": "-126.1200",
+          "realized_net_pnl": "-155.8800"
+        },
+        {
+          "trade_id": "30e912f2-f2b4-4abf-8441-aefd0299436a",
+          "symbol": "GBPUSD",
+          "opened_at_utc": "2026-12-01T01:55:00Z",
+          "minutes_after_loss": 12.0,
+          "previous_trade_id": "57207246-4223-423b-8c3e-bdde5ad5cf06",
+          "previous_net_pnl": "-141.0600",
+          "realized_net_pnl": "53.6000"
+        }
+      ]
+    },
+    "lot_size_spikes": {
+      "method": "stdlib_zscore",
+      "z_threshold": 2.0,
+      "min_sample_size": 6,
+      "count": 4,
+      "pct_of_closed_trades": 4.7619,
+      "lot_spike_net_pnl": "-1038.8900",
+      "non_spike_net_pnl": "4990.8842",
+      "lot_spike_win_rate_pct": 25.0,
+      "samples": [
+        {
+          "trade_id": "dd56cc94-3c9a-414c-ae0c-aeb5ecfedb99",
+          "symbol": "XAUUSD",
+          "opened_at_utc": "2026-11-10T21:45:00Z",
+          "opened_volume": "1.4000",
+          "baseline_mean_volume": 0.22,
+          "z_score": 4.2103,
+          "realized_net_pnl": "-465.3600"
+        },
+        {
+          "trade_id": "76f2dbfe-cd29-436f-a222-82e174daaebf",
+          "symbol": "EURUSD",
+          "opened_at_utc": "2026-11-19T03:01:00Z",
+          "opened_volume": "1.5000",
+          "baseline_mean_volume": 0.2322,
+          "z_score": 3.987,
+          "realized_net_pnl": "-435.0000"
+        },
+        {
+          "trade_id": "d6d7b3b8-3309-4d35-bf4d-f561f319c125",
+          "symbol": "GBPUSD",
+          "opened_at_utc": "2026-11-25T08:05:00Z",
+          "opened_volume": "1.2500",
+          "baseline_mean_volume": 0.2219,
+          "z_score": 3.7238,
+          "realized_net_pnl": "291.2500"
+        },
+        {
+          "trade_id": "715629ee-e893-4e3d-b354-ea6f61607459",
+          "symbol": "US100",
+          "opened_at_utc": "2026-12-04T04:00:00Z",
+          "opened_volume": "1.3000",
+          "baseline_mean_volume": 0.2313,
+          "z_score": 3.5868,
+          "realized_net_pnl": "-429.7800"
+        }
+      ]
+    },
+    "overtrading_days": {
+      "count": 2,
+      "active_trading_days": 31,
+      "median_daily_trades": 2.0,
+      "threshold_gt": 4.0,
+      "overtrading_net_pnl": "-1731.6533",
+      "flagged_dates": [
+        {
+          "date_local": "2026-12-04",
+          "trade_count": 8,
+          "net_pnl": "-806.8269"
+        },
+        {
+          "date_local": "2026-11-19",
+          "trade_count": 7,
+          "net_pnl": "-924.8264"
+        }
+      ]
+    }
+  },
+  "monte_carlo": {
+    "engine": "stdlib",
+    "simulations": 1000,
+    "horizon_trades": 100,
+    "starting_equity": "10000.0000",
+    "seed": 42,
+    "empirical_sample_size": 84,
+    "terminal_equity_mean": "14800.5400",
+    "terminal_equity_percentiles": {
+      "p5": "11567.9147",
+      "p25": "13505.1218",
+      "p50": "14801.4152",
+      "p75": "16086.9932",
+      "p95": "17906.3542"
+    },
+    "median_max_drawdown_pct": 8.0947,
+    "p95_max_drawdown_pct": 16.3248,
+    "median_max_drawdown_abs": "1035.7948",
+    "p95_max_drawdown_abs": "1948.8786",
+    "prob_drawdown_ge_10_pct": 31.4,
+    "prob_drawdown_ge_20_pct": 2.4,
+    "prob_profitable_terminal_pct": 99.2,
+    "prob_ruin_pct": 0.0
+  },
+  "charts": {
+    "generated": [],
+    "skipped_reason": "matplotlib is not installed in this Python environment; skipped PNG rendering."
+  }
+}

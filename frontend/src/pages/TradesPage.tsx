@@ -16,6 +16,7 @@ import {
   toUtcDayStartIso,
 } from '../lib/formatters';
 import { Button } from '../components/ui/Button';
+import { DatePicker } from '../components/ui/DatePicker';
 import { TableSkeleton } from '../components/ui/Skeleton';
 import {
   EmptyState,
@@ -267,16 +268,15 @@ export function TradesPage() {
             <label htmlFor="filter-from" className="block text-xs text-slate-muted">
               {t('dashboard.fromUtc')}
             </label>
-            <input
+            <DatePicker
               id="filter-from"
-              type="date"
-              lang="en-GB"
               value={fromDate}
-              onChange={(e) => {
-                setFromDate(e.target.value);
+              onChange={(next) => {
+                setFromDate(next);
                 setPage(0);
               }}
-              className="num mt-1 h-9 w-full rounded-[6px] border border-hairline-strong bg-deck px-2.5 text-xs text-cream"
+              rangeStart={fromDate}
+              rangeEnd={toDate}
             />
           </div>
 
@@ -284,16 +284,15 @@ export function TradesPage() {
             <label htmlFor="filter-to" className="block text-xs text-slate-muted">
               {t('dashboard.toUtc')}
             </label>
-            <input
+            <DatePicker
               id="filter-to"
-              type="date"
-              lang="en-GB"
               value={toDate}
-              onChange={(e) => {
-                setToDate(e.target.value);
+              onChange={(next) => {
+                setToDate(next);
                 setPage(0);
               }}
-              className="num mt-1 h-9 w-full rounded-[6px] border border-hairline-strong bg-deck px-2.5 text-xs text-cream"
+              rangeStart={fromDate}
+              rangeEnd={toDate}
             />
           </div>
 
