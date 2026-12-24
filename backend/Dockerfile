@@ -4,12 +4,17 @@
 FROM maven:3.9.9-eclipse-temurin-21-alpine AS builder
 WORKDIR /build
 
-# Cache Maven dependencies before copying source
-COPY pom.xml ./
-RUN mvn dependency:go-offline -B
+# Reduce parallel downloads and enable HTTP backoff retries for Maven 3.9 (Resolver 1.9.x)
+ENV MAVEN_OPTS="-Daether.connector.basic.threads=2 -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=5000 -Daether.connector.http.retryHandler.intervalMax=30000 -Daether.connector.http.retryHandler.requestSentEnabled=true"
 
+# Use GCS Maven Central mirror to avoid 429 rate limits on shared CI/Render IPs
+COPY maven-settings.xml ./maven-settings.xml
+COPY pom.xml ./
 COPY src ./src
-RUN mvn package -DskipTests -B
+
+# Reuse Maven repository cache via BuildKit mount instead of a separate go-offline step
+RUN --mount=type=cache,target=/root/.m2/repository \
+    mvn -s /build/maven-settings.xml package -DskipTests -B
 
 # ---- Stage 2: Minimal Non-Root JRE 21 Runtime ----
 FROM eclipse-temurin:21-jre-alpine AS runtime
