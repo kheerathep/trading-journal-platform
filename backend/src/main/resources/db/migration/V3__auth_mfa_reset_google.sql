@@ -4,13 +4,13 @@
 -- All timestamps strictly DATETIME(3) UTC, UUIDs CHAR(36).
 -- ============================================================================
 
-ALTER TABLE users
-    ADD COLUMN auth_provider         VARCHAR(20)  NOT NULL DEFAULT 'LOCAL' AFTER status,
-    ADD COLUMN google_sub            VARCHAR(255) NULL AFTER auth_provider,
-    ADD COLUMN totp_enabled          BOOLEAN      NOT NULL DEFAULT FALSE AFTER google_sub,
-    ADD COLUMN totp_secret_encrypted VARCHAR(255) NULL AFTER totp_enabled,
-    ADD COLUMN totp_enabled_at_utc   DATETIME(3)  NULL AFTER totp_secret_encrypted,
-    ADD CONSTRAINT uk_users_google_sub UNIQUE (google_sub);
+-- Separate ALTER TABLE statements for compatibility with both MySQL 8 and TiDB
+ALTER TABLE users ADD COLUMN auth_provider         VARCHAR(20)  NOT NULL DEFAULT 'LOCAL' AFTER status;
+ALTER TABLE users ADD COLUMN google_sub            VARCHAR(255) NULL AFTER auth_provider;
+ALTER TABLE users ADD COLUMN totp_enabled          BOOLEAN      NOT NULL DEFAULT FALSE AFTER google_sub;
+ALTER TABLE users ADD COLUMN totp_secret_encrypted VARCHAR(255) NULL AFTER totp_enabled;
+ALTER TABLE users ADD COLUMN totp_enabled_at_utc   DATETIME(3)  NULL AFTER totp_secret_encrypted;
+ALTER TABLE users ADD CONSTRAINT uk_users_google_sub UNIQUE (google_sub);
 
 CREATE TABLE password_reset_tokens (
     id             CHAR(36)    NOT NULL,
