@@ -1,19 +1,26 @@
 {
-  "version": 2,
   "skills": {
     "frontend-design": {
-      "source": "anthropics/skills",
       "commit": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
-      "sourceType": "github",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
       "skillPath": "skills/frontend-design/SKILL.md",
-      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c"
+      "source": "anthropics/skills",
+      "sourceType": "github"
     },
     "theme-factory": {
-      "source": "anthropics/skills",
       "commit": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
-      "sourceType": "github",
+      "computedHash": "f426a07c06316201360be19324f2689c5bd3ab2d1669848c9383c321efa4386f",
       "skillPath": "skills/theme-factory/SKILL.md",
-      "computedHash": "f426a07c06316201360be19324f2689c5bd3ab2d1669848c9383c321efa4386f"
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
+    "ui-journey-review": {
+      "commit": "15649349d4b14f77968037a5a8e5250ce8fd3dbe",
+      "computedHash": "86fbf5f0a50705ce4b51cb65cf8746ae541d4358f604c6e0332d862bcfdc2493",
+      "skillPath": "skills/ui-journey-review/SKILL.md",
+      "source": "OffloopHQ/ui-journey-review",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

@@ -637,6 +637,13 @@ const en = {
   'accounts.initialBalanceLabel': 'Initial balance (pre-ledger)',
   'accounts.initialBalanceHint':
     'Leave 0.0000 for MT5 sync accounts unless broker history excludes an earlier starting deposit.',
+  'accounts.initialBalanceManualHint':
+    'Starting balance used to compute equity curve and drawdown % for manual accounts.',
+  'accounts.initialBalanceMt5Hint':
+    'Keep at 0.0000 in most cases — MT5 already syncs your deposit history. Only set this if your broker pruned deposits older than the import window.',
+  'accounts.advancedBaselineToggle': 'Advanced: Pre-ledger starting balance',
+  'accounts.mt5AutoBalanceNote':
+    'Balance and deposit history sync automatically from MT5 — no starting balance needed.',
   'accounts.backToList': 'Back to list',
   'accounts.createSubmit': 'Create account',
   'accounts.saveSubmit': 'Save changes',
@@ -1530,6 +1537,13 @@ const th: Record<TranslationKey, string> = {
   'accounts.initialBalanceLabel': 'ยอดตั้งต้นก่อนบันทึก (Initial balance)',
   'accounts.initialBalanceHint':
     'เว้น 0.0000 สำหรับบัญชี MT5 sync ยกเว้นกรณีประวัติโบรกเกอร์ไม่ได้รวมเงินฝากเริ่มต้น',
+  'accounts.initialBalanceManualHint':
+    'ยอดเงินเริ่มต้นสำหรับคำนวณ Equity Curve และ Drawdown % ของบัญชีที่บันทึกเอง',
+  'accounts.initialBalanceMt5Hint':
+    'แนะนำให้คงไว้ที่ 0.0000 เพราะ MT5 ซิงก์ประวัติเงินฝากเข้ามาแล้ว ใช้เฉพาะกรณีที่โบรกเกอร์ตัดประวัติยอดฝากเก่าเกินช่วงดึงข้อมูล',
+  'accounts.advancedBaselineToggle': 'ตัวเลือกขั้นสูง: ยอดตั้งต้นก่อนซิงก์ (Pre-ledger)',
+  'accounts.mt5AutoBalanceNote':
+    'ระบบจะดึงยอดเงินและประวัติการฝากจาก MT5 ให้อัตโนมัติ ไม่ต้องกรอกยอดตั้งต้น',
   'accounts.backToList': 'กลับไปรายการบัญชี',
   'accounts.createSubmit': 'สร้างบัญชี',
   'accounts.saveSubmit': 'บันทึกการเปลี่ยนแปลง',

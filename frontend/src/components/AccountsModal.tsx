@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Archive, Lock, Pencil, Plus } from 'lucide-react';
+import { Archive, ChevronDown, ChevronRight, Lock, Pencil, Plus } from 'lucide-react';
 import { Modal } from './ui/Modal';
 import { ErrorBanner, StatusBadge } from './ui/States';
 import { useAccount } from '../context/AccountContext';
@@ -11,7 +11,7 @@ import { usePreferences } from '../context/PreferencesContext';
 import { useToast } from '../context/ToastContext';
 import { Button } from './ui/Button';
 import { apiClient } from '../lib/apiClient';
-import { formatMoney } from '../lib/formatters';
+import { formatMoney, getDecimalSign } from '../lib/formatters';
 import type { TranslationKey } from '../lib/i18n';
 import { ApiRequestError } from '../types/api';
 import type {
@@ -179,6 +179,12 @@ function AccountFormView({
   });
 
   const watchedSourceType = watch('sourceType');
+  const hasNonZeroBaseline =
+    mode === 'edit' && editingAccount
+      ? getDecimalSign(editingAccount.initialBalance) !== 'zero'
+      : false;
+  const [showAdvancedBaseline, setShowAdvancedBaseline] = useState(hasNonZeroBaseline);
+  const isAdvancedExpanded = showAdvancedBaseline || Boolean(errors.initialBalance);
 
   return (
     <form onSubmit={handleSubmit(onSave)} className="space-y-4" noValidate>
@@ -349,28 +355,77 @@ function AccountFormView({
           ) : null}
         </div>
 
-        <div className="sm:col-span-2">
-          <label
-            htmlFor="acc-initial-balance"
-            className="block text-xs font-medium text-cream"
-          >
-            {t('accounts.initialBalanceLabel')}
-          </label>
-          <input
-            id="acc-initial-balance"
-            type="text"
-            inputMode="decimal"
-            {...register('initialBalance')}
-            placeholder="0.0000"
-            className="num mt-1 h-9 w-full max-w-xs rounded-[6px] border border-hairline-strong bg-deck px-3 text-sm text-cream"
-          />
-          <p className="mt-1 text-[11px] text-slate-muted">
-            {t('accounts.initialBalanceHint')}
-          </p>
-          {errors.initialBalance ? (
-            <p className="mt-1 text-xs text-loss">{errors.initialBalance.message}</p>
-          ) : null}
-        </div>
+        {watchedSourceType === 'MANUAL' ? (
+          <div className="sm:col-span-2">
+            <label
+              htmlFor="acc-initial-balance"
+              className="block text-xs font-medium text-cream"
+            >
+              {t('accounts.initialBalanceLabel')}
+            </label>
+            <input
+              id="acc-initial-balance"
+              type="text"
+              inputMode="decimal"
+              {...register('initialBalance')}
+              placeholder="0.0000"
+              className="num mt-1 h-9 w-full max-w-xs rounded-[6px] border border-hairline-strong bg-deck px-3 text-sm text-cream"
+            />
+            <p className="mt-1 text-[11px] text-slate-muted">
+              {t('accounts.initialBalanceManualHint')}
+            </p>
+            {errors.initialBalance ? (
+              <p className="mt-1 text-xs text-loss">{errors.initialBalance.message}</p>
+            ) : null}
+          </div>
+        ) : mode === 'create' ? (
+          <div className="sm:col-span-2">
+            <p className="rounded-[6px] border border-hairline bg-abyss/50 px-3 py-2 text-[11px] text-mist">
+              {t('accounts.mt5AutoBalanceNote')}
+            </p>
+          </div>
+        ) : (
+          <div className="sm:col-span-2">
+            <button
+              type="button"
+              onClick={() => setShowAdvancedBaseline((prev) => !prev)}
+              aria-expanded={isAdvancedExpanded}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-mist transition-colors hover:text-cream"
+            >
+              {isAdvancedExpanded ? (
+                <ChevronDown className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5" />
+              )}
+              <span>{t('accounts.advancedBaselineToggle')}</span>
+            </button>
+
+            {isAdvancedExpanded ? (
+              <div className="mt-2 rounded-[8px] border border-hairline bg-abyss/40 p-3">
+                <label
+                  htmlFor="acc-initial-balance"
+                  className="block text-xs font-medium text-cream"
+                >
+                  {t('accounts.initialBalanceLabel')}
+                </label>
+                <input
+                  id="acc-initial-balance"
+                  type="text"
+                  inputMode="decimal"
+                  {...register('initialBalance')}
+                  placeholder="0.0000"
+                  className="num mt-1 h-9 w-full max-w-xs rounded-[6px] border border-hairline-strong bg-deck px-3 text-sm text-cream"
+                />
+                <p className="mt-1 text-[11px] text-slate-muted">
+                  {t('accounts.initialBalanceMt5Hint')}
+                </p>
+                {errors.initialBalance ? (
+                  <p className="mt-1 text-xs text-loss">{errors.initialBalance.message}</p>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        )}
       </div>
 
       <div className="flex items-center justify-end gap-2 border-t border-hairline pt-4">
@@ -508,7 +563,10 @@ export function AccountsModal({ open, onClose }: AccountsModalProps) {
         mt5Login: values.sourceType === 'MT5_SYNC' ? values.mt5Login : undefined,
         currency: values.currency.toUpperCase(),
         timezone: values.timezone,
-        initialBalance: values.initialBalance || '0.0000',
+        initialBalance:
+          values.sourceType === 'MT5_SYNC'
+            ? '0.0000'
+            : values.initialBalance || '0.0000',
       });
     } else if (mode === 'edit' && editingAccount) {
       await updateMutation.mutateAsync({
@@ -651,12 +709,15 @@ export function AccountsModal({ open, onClose }: AccountsModalProps) {
                           {t('accounts.timezoneLabel')}{' '}
                           <span className="text-cream">{acc.timezone}</span>
                         </span>
-                        <span>
-                          {t('accounts.initialLabel')}{' '}
-                          <span className="num text-cream">
-                            {formatMoney(acc.initialBalance, acc.currency)}
+                        {acc.sourceType === 'MANUAL' ||
+                        getDecimalSign(acc.initialBalance) !== 'zero' ? (
+                          <span>
+                            {t('accounts.initialLabel')}{' '}
+                            <span className="num text-cream">
+                              {formatMoney(acc.initialBalance, acc.currency)}
+                            </span>
                           </span>
-                        </span>
+                        ) : null}
                         {acc.sourceType === 'MT5_SYNC' && acc.currentBalance !== null ? (
                           <span>
                             {t('accounts.mt5BalanceLabel')}{' '}
